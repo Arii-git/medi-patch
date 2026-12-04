@@ -23,8 +23,9 @@ from mp_protocol import (LSB_MV, PKT_ECG, PKT_INFO, PKT_STATUS, EcgPacket, Statu
 
 class Stats:
     def __init__(self):
-        self.pkts = self.lost = self.samples = 0
+        self.pkts = self.lost = self.samples = self.status = 0
         self.last_seq = None
+        self.first_t_ms = self.last_t_ms = None
         self.lo = 0
         self.lo_packets = 0
         self.min = self.max = None
@@ -36,6 +37,9 @@ class Stats:
                 self.lost += gap
                 print(f"  gap: {gap} packet(s) missing, seq {self.last_seq} -> {p.seq}")
         self.last_seq = p.seq
+        if self.first_t_ms is None:
+            self.first_t_ms = p.t_ms
+        self.last_t_ms = p.t_ms
         self.pkts += 1
         self.samples += len(p.ecg)
         lo = p.flags & 3
@@ -58,7 +62,11 @@ class Stats:
         loss = 100 * self.lost / total if total else 0
         print("\nSummary")
         print(f"  ECG packets {self.pkts}, samples {self.samples}, lost packets {self.lost} ({loss:.2f} %)")
-        print(f"  lead-off packets {self.lo_packets}")
+        print(f"  lead-off packets {self.lo_packets}, status packets {self.status}")
+        span_s = ((self.last_t_ms - self.first_t_ms) & 0xFFFFFFFF) / 1000 if self.pkts > 1 else 0
+        if span_s > 0:
+            print(f"  device time {span_s:.1f} s: {(self.pkts - 1) / span_s:.1f} ECG pkt/s, "
+                  f"{self.status / span_s:.2f} status/s")
         if self.min is not None:
             print(f"  AD8232 output range {self.min * LSB_MV:.0f}-{self.max * LSB_MV:.0f} mV")
         print("  PASS: packet loss < 1 %" if loss < 1 else "  CHECK: packet loss >= 1 %")
@@ -70,6 +78,7 @@ def handle(payload: bytes, st: Stats, verbose: bool):
         st.ecg(EcgPacket.decode(payload), verbose)
     elif t == PKT_STATUS:
         s = StatusPacket.decode(payload)
+        st.status += 1
         print(f"  status: batt {s.battery_mv} mV ({s.battery_pct} %), fs {s.fs_hz} Hz, up {s.uptime_s} s, "
               f"flags 0x{s.flags:02X}, dropped {s.dropped}, fw {s.fw[0]}.{s.fw[1]}")
     elif t == PKT_INFO:
@@ -106,6 +115,7 @@ def main():
         port.close()
         data = bytes(buf)
     if a.save:
+        Path(a.save).parent.mkdir(parents=True, exist_ok=True)
         Path(a.save).write_bytes(data)
     print(f"Read {len(data)} bytes from {a.source}")
     for payload in iter_frames(data):

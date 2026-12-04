@@ -33,7 +33,12 @@ t=5s seq=125 fs=250 lo=00 ecg=13342 (1667.8 mV) acc=0,0,1000 mg bat=3972mV 66% d
 
 - Flip LO+ or LO-: `lo=` changes and the ECG flags set bits 0/1.
 - Move the MPU-6050 sliders: `acc=` follows.
-- Flip the source switch and turn the ECG potentiometer: `ecg=` follows the knob.
+- Flip the source switch and turn the ECG potentiometer: `ecg=` follows the knob, 0 to about 2730 mV.
+- `bat=` follows the battery potentiometer. The simulated ADC tops out near 2.7 V at the pin, so the
+  numbers differ from the example above; the battery curve itself is only meaningful on hardware.
+- `drop=` stays 0 while the Wokwi tab is visible. Wokwi pauses or throttles the simulation when its
+  tab is hidden (for example behind another editor or a dialog), and `drop=` then counts samples the
+  firmware could not take in time. Keep the tab visible while you record.
 
 The `wokwi` build streams binary frames. Decode them live through the RFC2217 port set in `wokwi.toml`:
 
@@ -42,6 +47,17 @@ python tools/decode_serial.py rfc2217://localhost:4000 --seconds 15
 ```
 
 Expected: 25 ECG packets per second, one status packet per second, no sequence gaps, `PASS: packet loss < 1 %`.
+The summary prints both rates from the device timestamps. A 20 s run of the `wokwi` build gave:
+
+```
+ECG packets 505, samples 5050, lost packets 0 (0.00 %)
+lead-off packets 0, status packets 20
+device time 20.2 s: 25.0 ECG pkt/s, 0.99 status/s
+PASS: packet loss < 1 %
+```
+
+Add `--save captures/wokwi.bin` to keep the raw bytes (`captures/` is git-ignored). The boot banner is
+plain text on the same port; the decoder and the dashboard skip it and resync on the next frame.
 
 ## Stretch goal
 
