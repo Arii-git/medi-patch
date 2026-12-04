@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Unit tests (wire format)
+        run: pio test -e native
+      - name: Build all firmware targets
+        run: pio run -e xiao -e xiao_internal_adc -e wokwi -e wokwi_text
+
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Regenerate demo data
+        run: python tools/gen_demo_data.py
+      - name: Decode the sample serial capture
+        run: python tools/decode_serial.py data/samples/serial_capture.bin | tail -5
+      - name: Convert the sample SD log
+        run: python tools/sd_to_csv.py data/samples/sd_log_sample.bin --out /tmp/sd.csv --json /tmp/sd.json

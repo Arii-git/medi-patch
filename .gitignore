@@ -1,0 +1,35 @@
+# PlatformIO
+.pio/
+firmware/.pio/
+.pioenvs/
+.piolibdeps/
+
+# VS Code (keep recommended extensions only)
+.vscode/*
+!.vscode/extensions.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Captures and exports you make locally (the committed samples live in data/samples/)
+captures/
+*.local.*
+/session*.json
+/session*.csv
+
+# Wokwi local state
+firmware/.wokwi/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+
+# Secrets
+.env
+*.pem

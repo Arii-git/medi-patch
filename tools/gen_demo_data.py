@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Generate the demo and sample data in data/samples/ (deterministic, fixed seed).
+
+    python tools/gen_demo_data.py            # writes data/samples/*
+
+Outputs
+  session_*.json        dashboard sessions (Sessions -> Import JSON)
+  session_rest_walk.csv same columns as the dashboard CSV export
+  serial_capture.bin    USB serial byte stream: boot text + framed info/ECG/status
+  sd_log_sample.bin     microSD log: back-to-back raw ECG packets
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mp_protocol import (FRONTEND_GAIN, LSB_MV, EcgPacket, StatusPacket, ecg_shape, frame,  # noqa: E402
+                         rng, session_from_packets, session_to_csv)
+
+FS, N = 250, 10
+OUT = Path(__file__).resolve().parent.parent / "data" / "samples"
+DEVICE = {"name": "MediPatch-SIM0", "id": "MP-SIM0", "fw": "0.1.0", "hw": "Simulator", "adc": "ADS1115",
+          "imu": "MPU6050"}
+T0 = datetime(2026, 12, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+
+def synth_packets(duration_s, bpm_at, walk_at=lambda t: False, leadoff_at=lambda t: False,
+                  drop_at=lambda k, t: False, seed=7):
+    """Yield (EcgPacket, delivered) like the firmware would produce them."""
+    r = rng(seed)
+    noise = lambda: r.random() - .5  # noqa: E731
+    phase, rr, beat, seq = 0.0, 60 / bpm_at(0), 0, 0
+    for k in range(int(duration_s * FS / N)):
+        t = k * N / FS
+        walk, lo = walk_at(t), leadoff_at(t)
+        if walk:
+            imu = (round(120 * math.sin(2 * math.pi * 1.8 * t) + 40 * noise()),
+                   round(-980 + 260 * math.sin(2 * math.pi * 1.8 * t + 1) + 60 * noise()),
+                   round(160 + 90 * math.sin(2 * math.pi * .9 * t)),
+                   round(300 * math.sin(2 * math.pi * 1.8 * t)), round(150 * noise()),
+                   round(220 * math.sin(2 * math.pi * .9 * t)))
+        else:
+            imu = (round(18 + 6 * noise()), round(-985 + 6 * noise()), round(150 + 6 * noise()),
+                   round(8 * noise()), round(8 * noise()), round(8 * noise()))
+        ecg = []
+        for i in range(N):
+            ti = t + i / FS
+            phase += 1 / (FS * rr)
+            if phase >= 1:
+                phase -= 1
+                beat += 1
+                rr = 60 / bpm_at(ti) * (1 + .04 * math.sin(beat * .45) + .03 * noise())
+            mv = (ecg_shape(phase) + .15 * math.sin(2 * math.pi * .25 * ti)
+                  + .05 * math.sin(2 * math.pi * 50 * ti) + .04 * noise())
+            if walk:
+                mv += .25 * math.sin(2 * math.pi * 1.8 * ti) + .24 * noise()
+            out = 1650 + mv * FRONTEND_GAIN
+            if lo:
+                out = 3300 * (1 if r.random() < .5 else .98)
+            ecg.append(max(0, min(26400, round(out / LSB_MV))))
+        flags = 16 | (3 if lo else 0)
+        pkt = EcgPacket(flags, seq, 1500 + round(t * 1000), imu[:3], imu[3:], ecg)
+        seq += 1
+        yield pkt, not drop_at(k, t)
+
+
+def make_session(sid_time, subject, notes, source, packets, markers=()):
+    delivered = [p for p, ok in packets if ok]
+    s = session_from_packets(delivered, FS, {
+        "id": "MP-" + sid_time.strftime("%Y%m%d-%H%M%S"), "subject": subject, "notes": notes,
+        "start": sid_time.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "source": source, "device": DEVICE})
+    s["markers"] = [{"i": int(t * FS), "label": lab} for t, lab in markers]
+    return s
+
+
+def write_json(path, s):
+    path.write_text(json.dumps(s, separators=(",", ":")), encoding="utf-8", newline="\n")
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    rest_walk = make_session(
+        T0, "DEMO-01",
+        "Demo: 25 s rest, then walking. Lead-off 40-44 s, about 2 % packet loss while walking.",
+        "Simulator (demo)",
+        list(synth_packets(
+            60, bpm_at=lambda t: 72 if t < 25 else 92, walk_at=lambda t: t >= 25,
+            leadoff_at=lambda t: 40 <= t < 44, drop_at=lambda k, t: t >= 25 and k % 33 == 7, seed=11)),
+        markers=[(25, "Start walking"), (40, "Electrode pulled")])
+    write_json(OUT / "session_rest_walk.json", rest_walk)
+    (OUT / "session_rest_walk.csv").write_text(session_to_csv(rest_walk) + "\n", encoding="utf-8", newline="\n")
+
+    rest = make_session(T0 + timedelta(minutes=5), "DEMO-02", "Demo: seated rest, clean signal.",
+                        "Simulator (normal)", list(synth_packets(30, lambda t: 68, seed=21)))
+    write_json(OUT / "session_rest.json", rest)
+
+    brady = make_session(T0 + timedelta(minutes=10), "DEMO-03", "Demo: bradycardia around 48 bpm.",
+                         "Simulator (brady)", list(synth_packets(30, lambda t: 48, seed=31)))
+    write_json(OUT / "session_brady.json", brady)
+
+    exercise = make_session(T0 + timedelta(minutes=15), "DEMO-04", "Demo: post-exercise, ~118 bpm.",
+                            "Simulator (exercise)", list(synth_packets(30, lambda t: 118, seed=41)))
+    write_json(OUT / "session_exercise.json", exercise)
+
+    # USB serial capture: what the dashboard / decode_serial.py read from the COM port.
+    info = json.dumps({"id": "MP-SIM0", "name": "MediPatch-SIM0", "fw": "0.1.0", "hw": "Simulator",
+                       "adc": "ADS1115", "fs": FS, "n": N, "gain": FRONTEND_GAIN, "imu": "MPU6050"},
+                      separators=(",", ":")).encode()
+    stream = bytearray(b"\r\nMedi Patch fw 0.1.0 | ADC ADS1115 | MediPatch-SIM0\r\n")
+    stream += frame(bytes([3]) + info)
+    batt = 4080.0
+    for p, ok in synth_packets(20, lambda t: 75, drop_at=lambda k, t: k in (120, 121, 300), seed=51):
+        if ok:
+            stream += frame(p.encode())
+        if p.seq % 25 == 24:
+            batt -= .4
+            st = StatusPacket(round((batt - 3300) / 900 * 100), round(batt), 0, 0b101100, FS,
+                              (p.seq + 1) // 25, 0)
+            stream += frame(st.encode())
+    (OUT / "serial_capture.bin").write_bytes(bytes(stream))
+
+    # SD log: raw packets only, no framing.
+    sd = b"".join(p.encode() for p, _ in synth_packets(20, lambda t: 80, seed=61))
+    (OUT / "sd_log_sample.bin").write_bytes(sd)
+
+    for f in sorted(OUT.iterdir()):
+        print(f"{f.name:28s} {f.stat().st_size:>9,d} bytes")
+    s = rest_walk["summary"]
+    print(f"rest_walk: {s['beats']} beats, HR avg {s['hrAvg']:.0f} bpm, loss {s['lossPct']:.1f} %")
+
+
+if __name__ == "__main__":
+    main()

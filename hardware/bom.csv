@@ -1,0 +1,12 @@
+item,qty,part,function,interface,notes,unit_cost_inr
+1,1,Seeed Studio XIAO ESP32C3,MCU + BLE 5 + LiPo charger,USB-C,external U.FL antenna included,
+2,1,AD8232 ECG module,single-lead ECG front end (gain 1100),analog + LO+/LO-,3 lead cable,
+3,3,Gel snap electrodes,RA / LA / RL,snap,disposable,
+4,1,ADS1115 16-bit ADC module,primary ECG ADC 250 SPS,I2C 0x48,GAIN_ONE 125 uV/LSB,
+5,1,MPU-6050 module,accelerometer + gyroscope,I2C 0x68,25 Hz readout,
+6,1,Mini microSD card module,raw packet logging,SPI,prefer a 3.3 V module,
+7,1,microSD card,log storage,,FAT32 4-32 GB,
+8,1,Witty Fox 3.7 V 400 mAh LiPo,battery,BAT+/BAT- pads,JST or solder,
+9,2,220 kOhm resistor,battery divider,,1 %,
+10,1,400-point breadboard,prototype base,,,
+11,1,Jumper wire set,wiring,,,

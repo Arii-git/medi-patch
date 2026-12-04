@@ -1,0 +1,12 @@
+signal,xiao_pin,gpio,direction,notes
+I2C_SDA,D4,6,bidir,ADS1115 + MPU-6050 400 kHz
+I2C_SCL,D5,7,out,
+ADS_ALERT_RDY,D6,21,in,falling edge; Wokwi build: ECG source switch
+AD8232_LO_PLUS,D2,4,in,HIGH = lead off
+AD8232_LO_MINUS,D3,5,in,HIGH = lead off
+AD8232_OUT_INTERNAL,D1,3,analog in,internal-ADC build only
+BATT_SENSE,D0/A0,2,analog in,2x220k divider; reading x2
+SD_CS,D7,20,out,
+SD_SCK,D8,8,out,strapping pin
+SD_MISO,D9,9,in,strapping pin (BOOT)
+SD_MOSI,D10,10,out,

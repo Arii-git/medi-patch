@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Medi Patch Monitor: live single-lead ECG + IMU dashboard over Web Bluetooth or USB serial.">
+<title>Medi Patch Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Medi Patch Monitor: live single-lead ECG strip (25 mm/s, 10 mm/mV), vitals, IMU, sessions.
+   Light theme = salmon ECG paper, dark theme = green phosphor monitor. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0a0f0d);--ink:light-dark(#16181d,#e6efe9);--muted:light-dark(#5b626d,#93a39a);
+--line:light-dark(#e7e2df,#1e2a25);--panel:light-dark(#fbf9f8,#101815);--accent:light-dark(#d1203a,#ff5468);
+--ok:light-dark(#11804a,#3ddc84);--warn:light-dark(#a86400,#ffb547);--bad:light-dark(#c8102e,#ff5a6a);
+--paper:light-dark(#fff5f2,#040907);--g1:light-dark(#f8dbd5,#0d1f17);--g2:light-dark(#eba59b,#1b3d2d);--trace:light-dark(#121418,#4dff9a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1320px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{padding-block:20px 12px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font:600 clamp(28px,3.4vw,40px)/1.05 "Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;margin:0}
+h2{font:600 18px/1.2 "Space Grotesk",Inter,sans-serif;margin:0 0 10px;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:6px 0 0}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:40px;cursor:pointer;font-weight:500}
+button:hover{border-color:var(--muted)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+select,input,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px;font-size:15px}
+textarea{width:100%;min-height:64px;resize:vertical}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);font-weight:600;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.s-ok .dot{background:var(--ok)}.s-warn .dot{background:var(--warn)}.s-bad .dot{background:var(--bad)}
+.s-ok{color:var(--ok)}.s-warn{color:var(--warn)}.s-bad{color:var(--bad)}
+.vitals{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.v{padding:12px 16px 12px 0;border-right:1px solid var(--line);padding-left:16px}
+.v:first-child{padding-left:0}
+.v:last-child{border-right:0}
+.v b{display:block;font:600 clamp(26px,2.6vw,34px)/1.1 "Space Grotesk",sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.v b small{font:500 14px Inter,sans-serif;color:var(--muted);margin-left:4px;letter-spacing:0}
+.v>span{color:var(--muted);font-size:13px}
+.v>.lab{color:var(--ink);font-weight:500;font-size:13px;display:block}
+.heart{display:inline-block;color:var(--accent);transition:transform .08s}
+.heart.beat{transform:scale(1.35)}
+.bar{height:6px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ok);width:0}
+.strip{margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--paper)}
+.tool{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--line);font-size:13px}
+.tool label{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.tool select{min-height:32px;padding:4px 8px;font-size:13px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:32px;padding:4px 10px;font-size:13px}
+.fig{position:relative;height:clamp(260px,38vh,380px)}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.over{position:absolute;inset:auto auto 10px 12px;font-size:12px;color:var(--muted);background:color-mix(in srgb,var(--paper) 80%,transparent);padding:2px 6px;border-radius:4px}
+.alarm{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--bad);color:#fff;font-weight:600;padding:6px 14px;border-radius:6px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--panel)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0;font-size:14px}
+dt{color:var(--muted)}dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.field{display:grid;gap:4px;margin-bottom:8px;font-size:13px;color:var(--muted)}
+.field input{color:var(--ink)}
+.recbig{font:600 30px/1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums;margin:6px 0}
+.recdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--muted);margin-right:8px;vertical-align:middle}
+.recording .recdot{background:var(--accent);animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.25}}
+.mini{position:relative;height:120px;margin:4px 0 8px}
+.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.log{max-height:150px;overflow:auto;font-size:12.5px;border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
+.log div{padding:2px 0;display:grid;grid-template-columns:auto 1fr;gap:8px}
+.log time{color:var(--muted);font-variant-numeric:tabular-nums}
+.log .bad{color:var(--bad)}.log .warn{color:var(--warn)}.log .ok{color:var(--ok)}
+section.band{margin-top:28px;padding-top:20px;border-top:1px solid var(--line)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:500;font-size:13px}
+td.n{font-variant-numeric:tabular-nums}
+tr.sel td{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+td button{min-height:32px;padding:4px 10px;font-size:13px}
+.review{margin-top:14px}
+.ov{position:relative;height:56px;cursor:pointer;border-top:1px solid var(--line)}
+.ov canvas{position:absolute;inset:0;width:100%;height:100%}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin:12px 0}
+.stats div b{display:block;font:600 22px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+.stats div span{color:var(--muted);font-size:13px}
+details{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:10px 16px}
+summary{cursor:pointer;font-weight:600}
+code,pre{font:13px ui-monospace,Menlo,Consolas,monospace}
+pre{overflow-x:auto;background:var(--panel);padding:10px;border-radius:8px}
+.note{font-size:13px;color:var(--muted)}
+.help{border:1px solid var(--warn);color:var(--ink);background:color-mix(in srgb,var(--warn) 10%,var(--bg));border-radius:8px;padding:10px 14px;margin-top:10px;font-size:14px}
+footer{margin:30px 0 40px;color:var(--muted);font-size:13px}
+kbd{border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
+@media(max-width:980px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3 .card:last-child{grid-column:1/-1}}
+@media(max-width:640px){.grid3{grid-template-columns:1fr}.v{border-right:0;padding-left:0;border-bottom:1px solid var(--line)}table{font-size:13px}th,td{padding:6px 5px}}
+@media(prefers-reduced-motion:reduce){.recording .recdot{animation:none}.heart{transition:none}}
+</style>
+
+<div class="wrap">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Medi Patch Monitor</h1>
+    <p class="sub">Single-lead ECG wearable · AD8232 → ADS1115 → XIAO ESP32C3 → BLE</p>
+  </div>
+  <div class="ctl">
+    <span id="conn" class="pill"><span class="dot"></span><span id="connTxt">Disconnected</span></span>
+    <button id="btConnect" class="pri">Connect patch</button>
+    <button id="serBtn" title="Fallback: patch plugged in over USB-C">USB serial</button>
+    <select id="scen" aria-label="Simulator scenario">
+      <option value="normal">Sim: normal sinus 72 bpm</option>
+      <option value="exercise">Sim: exercise 118 bpm</option>
+      <option value="brady">Sim: bradycardia 48 bpm</option>
+      <option value="motion">Sim: walking (motion artifact)</option>
+      <option value="loss">Sim: weak link (8% packet loss)</option>
+      <option value="leadoff">Sim: electrode lead-off</option>
+    </select>
+    <button id="simBtn">Simulate</button>
+    <button id="discBtn" disabled>Disconnect</button>
+  </div>
+</header>
+<div id="btHelp" class="help" hidden></div>
+
+<div class="vitals">
+  <div class="v"><span class="lab">Heart rate</span><b><span class="heart" id="heart">♥</span> <span id="hr">--</span><small>bpm</small></b><span id="hrSub">RR --</span></div>
+  <div class="v"><span class="lab">Signal</span><b id="sq">--</b><span id="sqSub">Leads LO+ / LO−</span></div>
+  <div class="v"><span class="lab">Battery</span><b><span id="bat">--</span><small>%</small></b><span id="batSub">-- V</span><div class="bar"><i id="batBar"></i></div></div>
+  <div class="v"><span class="lab">Motion</span><b id="mot">--</b><span id="motSub">Posture --</span></div>
+  <div class="v"><span class="lab">BLE link</span><b><span id="rate">0</span><small>pkt/s</small></b><span id="lossSub">Loss 0.0%</span></div>
+  <div class="v"><span class="lab">Session</span><b id="recT">00:00</b><span id="recSub">Not recording</span></div>
+</div>
+
+<div class="strip">
+  <div class="tool">
+    <label>Gain <span class="seg" id="gainSeg"><button data-v="5">5</button><button data-v="10" class="on">10</button><button data-v="20">20</button></span> mm/mV</label>
+    <label>Speed <span class="seg" id="spdSeg"><button data-v="25" class="on">25</button><button data-v="50">50</button></span> mm/s</label>
+    <label><input type="checkbox" id="fHP" checked> 0.5 Hz high-pass</label>
+    <label><input type="checkbox" id="fN" checked> 50 Hz notch</label>
+    <label><input type="checkbox" id="fLP" checked> 40 Hz low-pass</label>
+    <button id="freeze">Freeze</button>
+  </div>
+  <div class="fig" id="ecgBox"><canvas id="ecg"></canvas>
+    <div class="over" id="ecgLbl">Lead I · 25 mm/s · 10 mm/mV · 250 Hz</div>
+    <div class="alarm" id="leadAlarm" hidden>Electrode lead-off: check patch contact</div>
+  </div>
+</div>
+
+<div class="grid3">
+  <div class="card" id="recCard">
+    <h2>Recording</h2>
+    <div class="recbig"><span class="recdot"></span><span id="recBig">00:00</span></div>
+    <div class="note" id="recInfo">Session ID is assigned when you press Record.</div>
+    <div class="row" style="margin-top:10px">
+      <div class="field" style="flex:1 1 140px">Subject ID<input id="subj" value="SUBJ-001"></div>
+      <div class="field" style="flex:1 1 140px">Electrode placement<select id="place"><option>Lead I (RA–LA, RL ref)</option><option>Lead II (RA–LL)</option><option>Chest patch (modified)</option></select></div>
+    </div>
+    <div class="field">Notes<textarea id="notes" placeholder="Resting, seated, after 5 min rest"></textarea></div>
+    <div class="row">
+      <button id="recBtn" class="pri">● Record</button>
+      <button id="markBtn" disabled>Add marker</button>
+      <button id="discardBtn" disabled>Discard</button>
+    </div>
+    <p class="note">Shortcuts: <kbd>R</kbd> record / stop, <kbd>M</kbd> marker. Sessions are saved in this browser.</p>
+  </div>
+
+  <div class="card">
+    <h2>Device</h2>
+    <dl>
+      <dt>Name</dt><dd id="dName">--</dd>
+      <dt>Device ID</dt><dd id="dId">--</dd>
+      <dt>Firmware</dt><dd id="dFw">--</dd>
+      <dt>Hardware</dt><dd id="dHw">--</dd>
+      <dt>ADC</dt><dd id="dAdc">--</dd>
+      <dt>Sample rate</dt><dd id="dFs">--</dd>
+      <dt>Front-end gain</dt><dd id="dGain">--</dd>
+      <dt>IMU</dt><dd id="dImu">--</dd>
+      <dt>microSD</dt><dd id="dSd">--</dd>
+      <dt>Uptime</dt><dd id="dUp">--</dd>
+      <dt>Packets</dt><dd id="dPk">--</dd>
+      <dt>Device drops</dt><dd id="dDrop">--</dd>
+      <dt>Last packet</dt><dd id="dLast">--</dd>
+    </dl>
+    <div class="row">
+      <button id="cStart" disabled>Start stream</button>
+      <button id="cStop" disabled>Stop stream</button>
+      <button id="cSd" disabled>SD log on</button>
+      <button id="cId" disabled>Identify</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Motion · MPU-6050</h2>
+    <div class="mini"><canvas id="imu"></canvas></div>
+    <dl>
+      <dt>Accel (mg)</dt><dd id="acc">--</dd>
+      <dt>Gyro (°/s)</dt><dd id="gyr">--</dd>
+      <dt>Activity</dt><dd id="act">--</dd>
+    </dl>
+    <div class="log" id="log" aria-live="polite"></div>
+  </div>
+</div>
+
+<section class="band">
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:end">
+    <h2 style="margin:0">Saved sessions</h2>
+    <div class="ctl"><label class="note" for="imp">Import JSON</label><input type="file" id="imp" accept=".json,application/json" style="max-width:220px"></div>
+  </div>
+  <div class="scroll" style="margin-top:10px"><table>
+    <thead><tr><th>Session</th><th>Subject</th><th>Started</th><th>Length</th><th>Avg HR</th><th>Loss</th><th>Source</th><th></th></tr></thead>
+    <tbody id="sessRows"><tr><td colspan="8" class="note">Loading…</td></tr></tbody>
+  </table></div>
+
+  <div class="review card" id="review" hidden>
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center">
+      <h2 style="margin:0" id="rvTitle">Review</h2>
+      <div class="ctl">
+        <span class="seg" id="rvMode"><button data-v="f" class="on">Filtered</button><button data-v="r">Raw</button></span>
+        <button id="rvPrev">◀ 10 s</button><button id="rvNext">10 s ▶</button>
+        <button id="rvCsv">Export CSV</button><button id="rvJson">Export JSON</button><button id="rvCopy">Copy CSV</button>
+      </div>
+    </div>
+    <div class="stats" id="rvStats"></div>
+    <div class="strip" style="margin-top:0"><div class="fig" style="height:260px"><canvas id="rv"></canvas><div class="over" id="rvLbl"></div></div>
+      <div class="ov" id="ovBox"><canvas id="ov"></canvas></div></div>
+    <p class="note" id="rvNote">Click or drag the overview to move through the session. Red ticks are markers, grey bands are missing packets.</p>
+  </div>
+</section>
+
+<details>
+  <summary>BLE packet format v1 (firmware must match)</summary>
+  <p>Device advertises as <code>MediPatch-XXXX</code> (last 2 bytes of MAC). All integers little-endian. Request MTU ≥ 64.</p>
+  <div class="scroll"><table>
+    <tr><th>Item</th><th>UUID</th><th>Props</th></tr>
+    <tr><td>Service</td><td><code>4d454449-5041-5443-4800-000000000001</code></td><td></td></tr>
+    <tr><td>ECG stream</td><td><code>…-000000000002</code></td><td>notify</td></tr>
+    <tr><td>Status</td><td><code>…-000000000003</code></td><td>notify, read (1 Hz)</td></tr>
+    <tr><td>Control</td><td><code>…-000000000004</code></td><td>write</td></tr>
+    <tr><td>Device info</td><td><code>…-000000000005</code></td><td>read (UTF-8 JSON)</td></tr>
+  </table></div>
+<pre>ECG packet (22 + 2n bytes, n=10 at 250 Hz → 25 pkt/s, 42 bytes)
+ 0 u8   type = 0x01
+ 1 u8   flags  b0 LO+  b1 LO−  b2 SD logging  b3 device buffer overflow  b4 IMU valid
+ 2 u16  seq    (wraps 65535→0; gaps = lost packets)
+ 4 u32  t_ms   device millis() of first sample
+ 8 u8   n      samples in this packet
+ 9 u8   reserved (0)
+10 i16  ax, ay, az   mg
+16 i16  gx, gy, gz   0.1 °/s
+22 i16  ecg[n]       AD8232 output, 125 µV per count (ADS1115 ±4.096 V scale)
+                     internal ADC: send round(mV × 8)
+
+Status packet (16 bytes)
+ 0 u8 type = 0x02   1 u8 battery %   2 u16 battery mV   4 i8 RSSI dBm (0 = n/a)
+ 5 u8 flags b0 SD present b1 SD logging b2 IMU ok b3 ADS1115 (0 = internal ADC) b4 charging b5 streaming
+ 6 u16 sample rate Hz   8 u32 uptime s   12 u16 samples dropped on device   14 u8 fw major   15 u8 fw minor
+
+Control (write)
+ 0x01 start stream   0x02 stop stream   0x03 SD log on   0x04 SD log off
+ 0x05 + u32 unix time (time sync)   0x06 identify (blink LED)   0x07 + u16 sample rate   0x08 send device info
+
+USB serial fallback (same payloads): A5 5A len payload xor(payload)
+ payload types 0x01 ECG, 0x02 status, 0x03 + device-info JSON; host sends control bytes in the same frame
+
+Device info JSON
+ {"id":"MP-3F2A","fw":"0.1.0","hw":"POC-A breadboard","adc":"ADS1115","fs":250,"n":10,"gain":1100,"imu":"MPU6050"}</pre>
+</details>
+
+<footer>Medi Patch POC dashboard v0.1 · Not a medical device. For prototype demonstration only. The simulator generates synthetic ECG through the same packet parser the hardware uses.</footer>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const U='4d454449-5041-5443-4800-00000000000';
+const UUID={svc:U+'1',ecg:U+'2',st:U+'3',ctrl:U+'4',info:U+'5'};
+const LSB=0.125;
+const pad=n=>String(n).padStart(2,'0');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtT=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+pad(m):pad(m))+':'+pad(s%60)};
+const clock=d=>pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
+
+/* ---------- signal processing (shared by live and review) ---------- */
+function biquad(type,f0,Q,fs){const w=2*Math.PI*f0/fs,c=Math.cos(w),s=Math.sin(w),a=s/(2*Q),a0=1+a;let b0,b1,b2;
+  if(type==='hp'){b0=(1+c)/2;b1=-(1+c);b2=(1+c)/2}else if(type==='lp'){b0=(1-c)/2;b1=1-c;b2=(1-c)/2}else{b0=1;b1=-2*c;b2=1}
+  return{b0:b0/a0,b1:b1/a0,b2:b2/a0,a1:-2*c/a0,a2:(1-a)/a0,x1:0,x2:0,y1:0,y2:0,init:false}}
+function bq(f,x){if(!f.init){f.init=true;f.x1=f.x2=x;if(f.b0+f.b1+f.b2>0.5){f.y1=f.y2=x}else{f.y1=f.y2=0}}
+  const y=f.b0*x+f.b1*f.x1+f.b2*f.x2-f.a1*f.y1-f.a2*f.y2;f.x2=f.x1;f.x1=x;f.y2=f.y1;f.y1=y;return y}
+function chain(fs){return{fs,hp:biquad('hp',0.5,0.707,fs),n:biquad('notch',50,20,fs),lp:biquad('lp',40,0.707,fs),dc:null,
+  run(x,o){if(this.dc===null)this.dc=x;this.dc+=(x-this.dc)*0.004;let y=o.hp?bq(this.hp,x):x-this.dc;if(o.n)y=bq(this.n,y);if(o.lp)y=bq(this.lp,y);return y},
+  reset(){this.hp.init=this.n.init=this.lp.init=false;this.dc=null}}}
+function detector(fs){const win=Math.max(4,Math.round(.15*fs));return{fs,win,ring:new Float32Array(win),k:0,sum:0,p1:0,p2:0,peak:0,last:-1e9,above:false,rr:[],
+  decay:Math.pow(.5,1/(2*fs)),
+  push(x,i){const d=x-this.p2;this.p2=this.p1;this.p1=x;const e=d*d;this.sum+=e-this.ring[this.k];this.ring[this.k]=e;this.k=(this.k+1)%this.win;
+    const m=this.sum/this.win;this.peak=Math.max(this.peak*this.decay,m);const thr=.35*this.peak;
+    if(this.above&&m<thr*.5)this.above=false;
+    if(!this.above&&this.peak>1e-4&&m>thr&&i-this.last>.27*this.fs){this.above=true;const rr=(i-this.last)/this.fs;this.last=i;
+      if(rr<2.2){this.rr.push(rr);if(this.rr.length>8)this.rr.shift()}return true}
+    return false},
+  hr(i){if(i-this.last>3*this.fs||this.rr.length<2)return null;const s=[...this.rr].sort((a,b)=>a-b);return 60/s[s.length>>1]},
+  reset(){this.rr=[];this.last=-1e9;this.peak=0;this.above=false}}}
+
+/* ---------- state ---------- */
+const S={src:null,conn:'idle',dev:null,ch:{},info:null,st:null,fs:250,gainFE:1100,lastSeq:null,pkts:0,lost:0,rxT:[],lastRx:0,flags:0,
+  imu:[0,0,0,0,0,0],imuHist:[],sample:0,rec:null,freeze:false,manual:false,retry:0,beatAt:0,dyn:0};
+const V={gain:10,speed:25,disp:null,wi:0,N:0};
+const F=()=>({hp:$('#fHP').checked,n:$('#fN').checked,lp:$('#fLP').checked});
+let filt=chain(S.fs),det=detector(S.fs);
+function resetDisp(){V.N=Math.round(S.fs*250/V.speed);V.disp=new Float32Array(V.N).fill(NaN);V.wi=0;
+  $('#ecgLbl').textContent=`Lead I · ${V.speed} mm/s · ${V.gain} mm/mV · ${S.fs} Hz`}
+resetDisp();
+
+/* ---------- log ---------- */
+function log(msg,cls=''){const d=document.createElement('div');const t=document.createElement('time');t.textContent=clock(new Date());
+  const m=document.createElement('span');m.textContent=msg;if(cls)m.className=cls;d.append(t,m);const L=$('#log');L.prepend(d);while(L.children.length>200)L.lastChild.remove()}
+
+/* ---------- packet parsing (the contract with firmware) ---------- */
+function onEcg(dv){
+  if(dv.byteLength<22||dv.getUint8(0)!==1)return;
+  const flags=dv.getUint8(1),seq=dv.getUint16(2,true),n=dv.getUint8(8);
+  if(dv.byteLength<22+2*n)return;
+  const imu=[0,1,2,3,4,5].map(k=>dv.getInt16(10+2*k,true));
+  S.lastRx=performance.now();S.rxT.push(S.lastRx);S.pkts++;
+  if(S.lastSeq!==null){const gap=(seq-((S.lastSeq+1)&0xffff))&0xffff;
+    if(gap>0&&gap<2000){S.lost+=gap;missing(gap*n);if(gap>2)log(`Missed ${gap} packets (seq ${S.lastSeq}→${seq})`,'warn')}}
+  S.lastSeq=seq;
+  if((flags&3)&&!(S.flags&3))log('Lead-off detected','bad');
+  if(!(flags&3)&&(S.flags&3))log('Electrodes reconnected','ok');
+  if((flags&8)&&!(S.flags&8))log('Device buffer overflow: samples dropped on patch','warn');
+  S.flags=flags;S.imu=imu;imuStep(imu);
+  const R=S.rec;if(R)R.imu.push([R.ecg.length,...imu,flags]);
+  const o=F(),lo=flags&3;
+  for(let i=0;i<n;i++){const raw=dv.getInt16(22+2*i,true);const mv=raw*LSB/S.gainFE;
+    const y=lo?NaN:filt.run(mv,o);
+    if(!lo&&det.push(y,S.sample))S.beatAt=performance.now();
+    S.sample++;if(R)R.ecg.push(raw);
+    if(!S.freeze){V.disp[V.wi]=y;V.wi=(V.wi+1)%V.N}}
+}
+function missing(k){const R=S.rec;for(let i=0;i<k;i++){S.sample++;if(R)R.ecg.push(null);if(!S.freeze){V.disp[V.wi]=NaN;V.wi=(V.wi+1)%V.N}}filt.reset()}
+function onStatus(dv){if(dv.byteLength<16||dv.getUint8(0)!==2)return;
+  const st={pct:dv.getUint8(1),mv:dv.getUint16(2,true),rssi:dv.getInt8(4),fl:dv.getUint8(5),fs:dv.getUint16(6,true),up:dv.getUint32(8,true),drop:dv.getUint16(12,true),fw:dv.getUint8(14)+'.'+dv.getUint8(15)};
+  if(S.st&&st.pct<=15&&S.st.pct>15)log('Battery low ('+st.pct+'%)','warn');
+  S.st=st;if(st.fs&&st.fs!==S.fs)setFs(st.fs)}
+function setFs(fs){S.fs=fs;filt=chain(fs);det=detector(fs);resetDisp();log('Sample rate '+fs+' Hz')}
+function imuStep(a){const mag=Math.hypot(a[0],a[1],a[2]);S.dyn+=(Math.abs(mag-1000)-S.dyn)*.15;S.imuHist.push([a[0],a[1],a[2]]);if(S.imuHist.length>250)S.imuHist.shift()}
+function posture(a){const [x,y,z]=a,ax=Math.abs(x),ay=Math.abs(y),az=Math.abs(z);if(ay>=ax&&ay>=az)return 'Upright';if(az>=ax)return z>0?'Supine':'Prone';return x>0?'Left side':'Right side'}
+
+/* ---------- simulator: builds real v1 packets ---------- */
+const SIM={timer:null,t:0,phase:0,rr:.83,seq:0,start:0,batt:4080,lastSt:0,scen:'normal',beat:0};
+const SCN={normal:72,exercise:118,brady:48,motion:96,loss:74,leadoff:72};
+function gauss(p,c,a,w){const d=p-c;return a*Math.exp(-(d*d)/(2*w*w))}
+function ecgShape(p){return gauss(p,.18,.12,.025)+gauss(p,.355,-.1,.01)+gauss(p,.38,1.15,.011)+gauss(p,.405,-.28,.012)+gauss(p,.64,.32,.045)}
+function simPacket(){const n=10,fs=S.fs,b=new ArrayBuffer(22+2*n),dv=new DataView(b),sc=SIM.scen,lo=sc==="leadoff"&&(SIM.t%20)>8;
+  const walk=sc==='motion',t=SIM.t;
+  dv.setUint8(0,1);dv.setUint8(1,(lo?3:0)|16);dv.setUint16(2,SIM.seq&0xffff,true);dv.setUint32(4,Math.round(t*1000),true);dv.setUint8(8,n);
+  const r=()=>Math.random()-.5;
+  const imu=walk?[Math.round(120*Math.sin(2*Math.PI*1.8*t)+40*r()),Math.round(-980+260*Math.sin(2*Math.PI*1.8*t+1)+60*r()),Math.round(160+90*Math.sin(2*Math.PI*.9*t)),Math.round(300*Math.sin(2*Math.PI*1.8*t)),Math.round(150*r()),Math.round(220*Math.sin(2*Math.PI*.9*t))]
+    :[Math.round(18+6*r()),Math.round(-985+6*r()),Math.round(150+6*r()),Math.round(8*r()),Math.round(8*r()),Math.round(8*r())];
+  imu.forEach((v,k)=>dv.setInt16(10+2*k,v,true));
+  for(let i=0;i<n;i++){const ti=t+i/fs;SIM.phase+=1/(fs*SIM.rr);if(SIM.phase>=1){SIM.phase-=1;SIM.beat++;const base=60/SCN[sc];SIM.rr=base*(1+.04*Math.sin(SIM.beat*.45)+.03*r())}
+    let mv=ecgShape(SIM.phase)+.15*Math.sin(2*Math.PI*.25*ti)+.05*Math.sin(2*Math.PI*50*ti)+.02*r()*2;
+    if(walk)mv+=.25*Math.sin(2*Math.PI*1.8*ti)+.12*r()*2;
+    let out=1650+mv*S.gainFE;if(lo)out=3300*(Math.random()<.5?1:.98);
+    dv.setInt16(22+2*i,Math.max(0,Math.min(26400,Math.round(out/LSB))),true)}
+  SIM.t+=n/fs;SIM.seq++;
+  if(sc==='loss'&&Math.random()<.08)return;
+  onEcg(dv)}
+function simStatus(){const b=new ArrayBuffer(16),dv=new DataView(b);SIM.batt=Math.max(3300,SIM.batt-.4);const mv=Math.round(SIM.batt);
+  const pct=Math.round(Math.max(0,Math.min(100,(mv-3300)/(4150-3300)*100)));
+  dv.setUint8(0,2);dv.setUint8(1,pct);dv.setUint16(2,mv,true);dv.setInt8(4,SIM.scen==='loss'?-88:-58);dv.setUint8(5,1|4|8|32);dv.setUint16(6,S.fs,true);
+  dv.setUint32(8,Math.round(SIM.t),true);dv.setUint16(12,0,true);dv.setUint8(14,0);dv.setUint8(15,1);onStatus(dv)}
+function startSim(){if(S.src==='ble'||S.src==='serial')return;stopSim();SIM.scen=$('#scen').value;SIM.start=performance.now();SIM.t=0;SIM.lastSt=-1;
+  S.src='sim';resetLink();S.info={id:'MP-SIM0',name:'MediPatch-SIM0',fw:'0.1.0',hw:'Simulator',adc:'ADS1115',fs:250,n:10,gain:1100,imu:'MPU6050'};applyInfo();
+  SIM.timer=setInterval(()=>{const tgt=(performance.now()-SIM.start)/1000;let k=0;while(SIM.t+10/S.fs<=tgt&&k++<100)simPacket();
+    if(Math.floor(SIM.t)!==SIM.lastSt){SIM.lastSt=Math.floor(SIM.t);simStatus()}},40);
+  setConn('sim');log('Simulator started: '+$('#scen').selectedOptions[0].text.replace('Sim: ',''),'ok')}
+function stopSim(){if(SIM.timer){clearInterval(SIM.timer);SIM.timer=null}}
+function resetLink(){S.lastSeq=null;S.pkts=0;S.lost=0;S.rxT=[];S.flags=0;filt.reset();det.reset()}
+
+/* ---------- Web Bluetooth ---------- */
+function btHelp(msg){const h=$('#btHelp');h.hidden=false;h.textContent=msg}
+async function connectBLE(){
+  if(!navigator.bluetooth){btHelp('Web Bluetooth is not available in this window. Open the dashboard in Chrome or Edge on your laptop from http://localhost (run "python -m http.server 8000" in the dashboard folder, then open http://localhost:8000). The simulator works everywhere.');return}
+  stopSim();S.manual=false;setConn('connecting');
+  try{const dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MediPatch'},{services:[UUID.svc]}],optionalServices:[UUID.svc,'battery_service']});
+    S.dev=dev;dev.addEventListener('gattserverdisconnected',onDisc);await gattUp();S.retry=0}
+  catch(e){log('Connect failed: '+e.message,'bad');setConn('idle');if(/permission|policy|disallowed/i.test(e.message))btHelp('Bluetooth is blocked inside this preview. Download index.html from the project files and open it from http://localhost in Chrome or Edge.');}}
+async function gattUp(){setConn('connecting');const srv=await S.dev.gatt.connect();const svc=await srv.getPrimaryService(UUID.svc);
+  const g=k=>svc.getCharacteristic(UUID[k]);S.ch={ecg:await g('ecg'),st:await g('st'),ctrl:await g('ctrl'),info:await g('info')};
+  try{const v=await S.ch.info.readValue();S.info=JSON.parse(new TextDecoder().decode(v))}catch(e){S.info={name:S.dev.name}}
+  S.info.name=S.dev.name||S.info.name;
+  if(S.info.gain)S.gainFE=+S.info.gain;if(S.info.fs&&+S.info.fs!==S.fs)setFs(+S.info.fs);applyInfo();
+  S.ch.ecg.addEventListener('characteristicvaluechanged',e=>onEcg(e.target.value));
+  S.ch.st.addEventListener('characteristicvaluechanged',e=>onStatus(e.target.value));
+  resetLink();await S.ch.ecg.startNotifications();await S.ch.st.startNotifications();
+  S.src='ble';setConn('ble');log('Connected to '+(S.info.name||'patch'),'ok');
+  const ts=new Uint8Array(5),dv=new DataView(ts.buffer);ts[0]=5;dv.setUint32(1,Math.floor(Date.now()/1000),true);await ctrl(ts,true);await ctrl([1],true)}
+async function onDisc(){if(S.src!=='ble')return;if(S.manual){setConn('idle');S.src=null;return}
+  log('Link lost','bad');if(S.rec)S.rec.markers.push({i:S.rec.ecg.length,label:'Link lost'});setConn('reconnecting');
+  while(S.retry<6&&!S.manual){const w=Math.min(16,2**S.retry)*1000;S.retry++;await new Promise(r=>setTimeout(r,w));
+    try{const keep=S.lastSeq;await gattUp();S.lastSeq=keep;S.retry=0;log('Reconnected','ok');if(S.rec)S.rec.markers.push({i:S.rec.ecg.length,label:'Reconnected'});return}catch(e){log('Retry '+S.retry+' failed','warn')}}
+  S.src=null;setConn('idle')}
+async function ctrl(bytes,quiet){const names={1:'Start stream',2:'Stop stream',3:'SD log on',4:'SD log off',5:'Time sync',6:'Identify'};
+  if(S.src==='sim'){if(!quiet)log('Sim: '+names[bytes[0]]+' acknowledged');return}
+  if(S.src==='serial'){try{const w=S.port.writable.getWriter();await w.write(frame(bytes));w.releaseLock();if(!quiet)log(names[bytes[0]]+' sent')}catch(e){log('Command failed: '+e.message,'bad')}return}
+  if(!S.ch.ctrl)return;try{await S.ch.ctrl.writeValue(new Uint8Array(bytes));if(!quiet)log(names[bytes[0]]+' sent')}catch(e){log('Command failed: '+e.message,'bad')}}
+function disconnect(){S.manual=true;if(S.src==='sim'){stopSim();S.src=null;setConn('idle');log('Simulator stopped')}
+  else if(S.src==='serial'){ctrl([2],true).finally(()=>{try{S.reader&&S.reader.cancel()}catch(e){}})}
+  else if(S.dev&&S.dev.gatt.connected){ctrl([2],true).finally(()=>S.dev.gatt.disconnect())}else{S.src=null;setConn('idle')}}
+
+/* ---------- USB serial fallback: same packets, framed A5 5A len payload xor ---------- */
+function frame(bytes){const p=Uint8Array.from(bytes),f=new Uint8Array(p.length+4);f[0]=0xA5;f[1]=0x5A;f[2]=p.length;f.set(p,3);let x=0;for(const b of p)x^=b;f[3+p.length]=x;return f}
+async function connectSerial(){if(!navigator.serial){btHelp('Web Serial is not available in this window. Open the dashboard in Chrome or Edge from http://localhost to use USB serial.');return}
+  if(S.src==='ble')return;stopSim();S.manual=false;
+  try{const port=await navigator.serial.requestPort();await port.open({baudRate:921600});S.port=port;S.src='serial';resetLink();S.info={name:'MediPatch (USB)'};applyInfo();setConn('serial');log('USB serial connected','ok');serialLoop(port);
+    const ts=new Uint8Array(5);ts[0]=5;new DataView(ts.buffer).setUint32(1,Math.floor(Date.now()/1000),true);await ctrl(ts,true);await ctrl([8],true);await ctrl([1],true)}
+  catch(e){log('Serial failed: '+e.message,'bad');if(/policy|disallowed|permission/i.test(e.message))btHelp('Serial is blocked inside this preview. Open index.html from http://localhost in Chrome or Edge.')}}
+async function serialLoop(port){const rd=port.readable.getReader();S.reader=rd;let buf=new Uint8Array(0);
+  try{for(;;){const{value,done}=await rd.read();if(done)break;const nb=new Uint8Array(buf.length+value.length);nb.set(buf);nb.set(value,buf.length);buf=nb;let i=0;
+    while(buf.length-i>=4){if(buf[i]!==0xA5||buf[i+1]!==0x5A){i++;continue}const len=buf[i+2];if(buf.length-i<4+len)break;const p=buf.slice(i+3,i+3+len);let x=0;for(const b of p)x^=b;
+      if(x===buf[i+3+len]){const dv=new DataView(p.buffer);if(p[0]===1)onEcg(dv);else if(p[0]===2)onStatus(dv);else if(p[0]===3){try{S.info=JSON.parse(new TextDecoder().decode(p.slice(1)));if(S.info.gain)S.gainFE=+S.info.gain;if(S.info.fs&&+S.info.fs!==S.fs)setFs(+S.info.fs);applyInfo()}catch(e){}}i+=4+len}else i+=2}
+    buf=buf.slice(i)}}catch(e){log('Serial error: '+e.message,'bad')}
+  finally{try{rd.releaseLock()}catch(e){}try{await port.close()}catch(e){}}
+  log(S.manual?'USB serial closed':'USB serial lost',S.manual?'':'bad');S.src=null;setConn('idle')}
+function setConn(c){S.conn=c;const m={idle:['Disconnected',''],connecting:['Connecting…','s-warn'],ble:['Connected · BLE','s-ok'],sim:['Simulator running','s-ok'],reconnecting:['Reconnecting…','s-warn'],serial:['Connected · USB serial','s-ok']}[c];
+  $('#connTxt').textContent=m[0];$('#conn').className='pill '+m[1];
+  const live=c==='ble'||c==='sim'||c==='serial';$('#discBtn').disabled=!(live||c==='reconnecting');
+  ['#cStart','#cStop','#cSd','#cId'].forEach(s=>$(s).disabled=!live);$('#simBtn').textContent=c==='sim'?'Restart sim':'Simulate';
+  $('#btConnect').disabled=c==='connecting'||c==='ble'||c==='serial';$('#serBtn').disabled=c==='ble'||c==='serial'}
+function applyInfo(){const i=S.info||{};$('#dName').textContent=i.name||'--';$('#dId').textContent=i.id||'--';$('#dFw').textContent=i.fw||'--';
+  $('#dHw').textContent=i.hw||'--';$('#dAdc').textContent=i.adc||'--';$('#dImu').textContent=i.imu||'--';$('#dGain').textContent='×'+S.gainFE}
+
+/* ---------- drawing ---------- */
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function colors(el){const cs=getComputedStyle(el);const probe=k=>{el.style.color=`var(${k})`;const v=getComputedStyle(el).color;el.style.color='';return v};return{paper:probe('--paper'),g1:probe('--g1'),g2:probe('--g2'),trace:probe('--trace'),accent:probe('--accent'),muted:probe('--muted'),ink:probe('--ink')}}
+function fit(cv){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;const w=Math.max(1,Math.round(r.width*d)),h=Math.max(1,Math.round(r.height*d));if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return[x,r.width,r.height]}
+let C=null;
+function grid(x,W,H,mm){x.fillStyle=C.paper;x.fillRect(0,0,W,H);x.lineWidth=1;
+  if(mm>=3){x.strokeStyle=C.g1;x.beginPath();for(let i=0;i*mm<=W;i++){if(i%5){x.moveTo(i*mm+.5,0);x.lineTo(i*mm+.5,H)}}for(let j=0;j*mm<=H/2;j++){if(j%5){for(const y of[H/2+j*mm,H/2-j*mm]){x.moveTo(0,Math.round(y)+.5);x.lineTo(W,Math.round(y)+.5)}}}x.stroke()}
+  x.strokeStyle=C.g2;x.beginPath();for(let i=0;i*mm<=W;i+=5){x.moveTo(i*mm+.5,0);x.lineTo(i*mm+.5,H)}for(let j=0;j*mm<=H/2;j+=5){for(const y of[H/2+j*mm,H/2-j*mm]){x.moveTo(0,Math.round(y)+.5);x.lineTo(W,Math.round(y)+.5)}}x.stroke()}
+function trace(x,arr,W,H,mm,gain,skipFrom,skipN){const N=arr.length,dx=W/N,k=gain*mm,y0=H/2;x.strokeStyle=C.trace;x.lineWidth=1.6;x.lineJoin='round';x.beginPath();let pen=false;
+  for(let i=0;i<N;i++){if(skipN&&((i-skipFrom+N)%N)<skipN){pen=false;continue}const v=arr[i];if(v!==v||v==null){pen=false;continue}
+    const y=Math.max(2,Math.min(H-2,y0-v*k)),px=i*dx;pen?x.lineTo(px,y):x.moveTo(px,y);pen=true}x.stroke()}
+function drawECG(){const[x,W,H]=fit($('#ecg'));const mm=W/250;grid(x,W,H,mm);trace(x,V.disp,W,H,mm,V.gain,V.wi,Math.round(S.fs*.12*25/V.speed)+2);
+  if(S.src){const i=(V.wi-1+V.N)%V.N,v=V.disp[i];if(v===v){x.fillStyle=C.accent;x.beginPath();x.arc(i*W/V.N,Math.max(2,Math.min(H-2,H/2-v*V.gain*mm)),3,0,7);x.fill()}}
+  x.strokeStyle=C.ink;x.lineWidth=1.5;const cx=8,cy=H/2,h=V.gain*mm;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+mm,cy);x.lineTo(cx+mm,cy-h);x.lineTo(cx+mm*6,cy-h);x.lineTo(cx+mm*6,cy);x.lineTo(cx+mm*7,cy);x.stroke()}
+function drawIMU(){const[x,W,H]=fit($('#imu'));x.clearRect(0,0,W,H);x.strokeStyle=C.g2;x.lineWidth=1;x.beginPath();x.moveTo(0,H/2+.5);x.lineTo(W,H/2+.5);x.stroke();
+  const h=S.imuHist,cols=[C.accent,C.ink,C.muted];if(!h.length)return;
+  for(let a=0;a<3;a++){x.strokeStyle=cols[a];x.lineWidth=1.3;x.beginPath();h.forEach((p,i)=>{const px=i/249*W,py=H/2-p[a]/1500*(H/2-4);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}
+  x.font='12px Inter,sans-serif';['x','y','z'].forEach((l,a)=>{x.fillStyle=cols[a];x.fillText(l,W-36+a*12,14)});x.fillStyle=C.muted;x.fillText('±1.5 g',4,14)}
+
+/* ---------- live readouts ---------- */
+function setTxt(id,t){const e=$(id);if(e.textContent!==t)e.textContent=t}
+function setState(id,t,cls){const e=$(id);setTxt(id,t);e.className=cls||''}
+function readouts(){const now=performance.now();S.rxT=S.rxT.filter(t=>now-t<2000);const live=!!S.src&&now-S.lastRx<1500,lo=S.flags&3;
+  const hr=live&&!lo?det.hr(S.sample):null;setTxt('#hr',hr?Math.round(hr)+'':'--');
+  setTxt('#hrSub',hr?'RR '+Math.round(60000/hr)+' ms'+(hr>100?' · tachycardia':hr<50?' · bradycardia':''):'RR --');
+  let q='--',qc='',qs='Leads LO+ / LO−';
+  if(live){if(lo){q='Lead off';qc='s-bad';qs=(S.flags&1?'LO+ ':'')+(S.flags&2?'LO− ':'')+'open'}else{
+    const n=Math.round(2*S.fs);let mn=1e9,mx=-1e9;for(let i=1;i<=n;i++){const v=V.disp[(V.wi-i+V.N)%V.N];if(v===v){if(v<mn)mn=v;if(v>mx)mx=v}}const r=mx-mn;
+    if(r>6){q='Saturated';qc='s-bad'}else if(S.dyn>120){q='Motion';qc='s-warn'}else if(r<.2){q='Weak';qc='s-warn'}else{q='Good';qc='s-ok'}qs='p-p '+(r>0&&r<1e8?r.toFixed(2):'--')+' mV'}}
+  setState('#sq',q,qc);setTxt('#sqSub',qs);$('#leadAlarm').hidden=!(live&&lo);
+  const st=S.st;if(st&&S.src){setTxt('#bat',st.pct+'');setTxt('#batSub',(st.mv/1000).toFixed(2)+' V'+(st.fl&16?' · charging':''));const b=$('#batBar');b.style.width=st.pct+'%';b.style.background=st.pct<=15?'var(--bad)':st.pct<=35?'var(--warn)':'var(--ok)'}
+  if(live){const a=S.imu;const mv=S.dyn>120;setState('#mot',mv?'Moving':'Still',mv?'s-warn':'');setTxt('#motSub','Posture '+posture(a));
+    setTxt('#acc',a.slice(0,3).join(' / '));setTxt('#gyr',a.slice(3).map(v=>(v/10).toFixed(1)).join(' / '));setTxt('#act',Math.round(S.dyn)+' mg dynamic')}
+  const rate=S.rxT.length/2;setTxt('#rate',rate.toFixed(0));const lp=S.pkts+S.lost?S.lost/(S.pkts+S.lost)*100:0;
+  setState('#lossSub','Loss '+lp.toFixed(1)+'%'+(st&&st.rssi?' · '+st.rssi+' dBm':''),lp>2?'s-warn':'');
+  setTxt('#dFs',S.fs+' Hz');setTxt('#dPk',S.pkts+' rx · '+S.lost+' lost');
+  if(st&&S.src){setTxt('#dUp',fmtT(st.up));setTxt('#dDrop',st.drop+' samples');setTxt('#dSd',st.fl&1?(st.fl&2?'Logging':'Present, idle'):'Not inserted');setTxt('#dFw',(S.info&&S.info.fw)||st.fw);$('#cSd').textContent=st.fl&2?'SD log off':'SD log on'}
+  setTxt('#dLast',S.lastRx&&S.src?Math.round(now-S.lastRx)+' ms ago':'--');
+  if(S.src&&!live&&S.lastRx&&S.conn!=='reconnecting')setState('#dLast','No data for '+((now-S.lastRx)/1000).toFixed(1)+' s','s-bad');
+  const R=S.rec;if(R){const el=R.ecg.length/S.fs;setTxt('#recT',fmtT(el));setTxt('#recBig',fmtT(el));setTxt('#recSub','Recording · '+R.markers.length+' markers');
+    setTxt('#recInfo',R.id+' · started '+clock(new Date(R.start))+' · '+R.ecg.length.toLocaleString()+' samples')}}
+function frame(){C=C||colors($('#ecgBox'));drawECG();drawIMU();
+  if(performance.now()-S.beatAt<120)$('#heart').classList.add('beat');else $('#heart').classList.remove('beat');requestAnimationFrame(frame)}
+setInterval(readouts,250);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{C=null});
+new MutationObserver(()=>{C=null}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+/* ---------- recording ---------- */
+function newId(d){return 'MP-'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())}
+function startRec(){if(!S.src){log('Connect the patch or start the simulator first','warn');return}const d=new Date();
+  S.rec={id:newId(d),start:d.toISOString(),fs:S.fs,gain:S.gainFE,ecg:[],imu:[],markers:[],lost0:S.lost,pk0:S.pkts};
+  $('#recCard').classList.add('recording');$('#recBtn').textContent='■ Stop & save';$('#markBtn').disabled=$('#discardBtn').disabled=false;log('Recording '+S.rec.id,'ok')}
+async function stopRec(save=true){const R=S.rec;if(!R)return;S.rec=null;$('#recCard').classList.remove('recording');$('#recBtn').textContent='● Record';
+  $('#markBtn').disabled=$('#discardBtn').disabled=true;setTxt('#recSub','Not recording');setTxt('#recT','00:00');setTxt('#recBig','00:00');setTxt('#recInfo','Session ID is assigned when you press Record.');
+  if(!save){log('Recording discarded','warn');return}
+  if(R.ecg.length<S.fs){log('Recording under 1 s, not saved','warn');return}
+  const i=S.info||{};const sess={id:R.id,v:1,subject:$('#subj').value.trim(),placement:$('#place').value,notes:$('#notes').value.trim(),start:R.start,fs:R.fs,gain:R.gain,
+    source:S.src==='sim'?'Simulator ('+SIM.scen+')':S.src==='serial'?'USB serial':'BLE',device:{name:i.name,id:i.id,fw:i.fw,hw:i.hw,adc:i.adc,imu:i.imu},
+    packets:{rx:S.pkts-R.pk0,lost:S.lost-R.lost0},markers:R.markers,ecg:R.ecg,imu:R.imu};
+  sess.summary=summarize(sess);await dbPut(sess);log('Saved '+sess.id+' ('+fmtT(sess.ecg.length/sess.fs)+')','ok');await listSessions(sess.id);openReview(sess.id)}
+function mark(){const R=S.rec;if(!R)return;const label='Marker '+(R.markers.length+1);R.markers.push({i:R.ecg.length,label});log(label+' at '+fmtT(R.ecg.length/S.fs))}
+
+/* ---------- storage ---------- */
+let DBH=null;const MEM=new Map();
+function dbOpen(){return new Promise(res=>{try{const r=indexedDB.open('medipatch',1);r.onupgradeneeded=()=>r.result.createObjectStore('sessions',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}})}
+function tx(mode,fn){return new Promise(res=>{if(!DBH){res(fn(null));return}try{const t=DBH.transaction('sessions',mode),s=t.objectStore('sessions');const r=fn(s);if(r&&'onsuccess' in r){r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}else t.oncomplete=()=>res(r)}catch(e){res(null)}})}
+async function dbPut(s){MEM.set(s.id,s);await tx('readwrite',st=>st&&st.put(s))}
+async function dbAll(){const r=await tx('readonly',st=>st&&st.getAll());(r||[]).forEach(s=>MEM.set(s.id,s));return[...MEM.values()].sort((a,b)=>b.start.localeCompare(a.start))}
+async function dbDel(id){MEM.delete(id);await tx('readwrite',st=>st&&st.delete(id))}
+
+/* ---------- session analysis, review, export ---------- */
+function process(s){const f=chain(s.fs),d=detector(s.fs),o={hp:true,n:true,lp:true},out=new Float32Array(s.ecg.length),beats=[];let lo=0,li=0;
+  for(let i=0;i<s.ecg.length;i++){while(li<s.imu.length&&s.imu[li][0]<=i){lo=s.imu[li][7]&3;li++}const r=s.ecg[i];
+    if(r==null||lo){out[i]=NaN;if(r==null)f.reset();continue}const y=f.run(r*LSB/s.gain,o);out[i]=y;if(d.push(y,i))beats.push(i)}return{out,beats}}
+function summarize(s){const{beats}=process(s);const hrs=[];for(let k=1;k<beats.length;k++){const rr=(beats[k]-beats[k-1])/s.fs;if(rr>.27&&rr<2.2)hrs.push(60/rr)}
+  const avg=hrs.length?hrs.reduce((a,b)=>a+b,0)/hrs.length:null;const miss=s.ecg.filter(v=>v==null).length;
+  return{dur:s.ecg.length/s.fs,beats:beats.length,hrAvg:avg,hrMin:hrs.length?Math.min(...hrs):null,hrMax:hrs.length?Math.max(...hrs):null,missPct:miss/s.ecg.length*100,
+    lossPct:s.packets.rx+s.packets.lost?s.packets.lost/(s.packets.rx+s.packets.lost)*100:0}}
+async function listSessions(sel){const all=await dbAll();const tb=$('#sessRows');
+  if(!all.length){tb.innerHTML='<tr><td colspan="8" class="note">No sessions yet. Press Record while the patch or simulator is streaming.</td></tr>';return}
+  tb.innerHTML=all.map(s=>{const m=s.summary||{},d=new Date(s.start);return`<tr data-id="${esc(s.id)}" class="${s.id===sel?'sel':''}"><td>${esc(s.id)}</td><td>${esc(s.subject||'--')}</td><td class="n">${d.toLocaleDateString()} ${clock(d)}</td><td class="n">${fmtT(m.dur||0)}</td><td class="n">${m.hrAvg?Math.round(m.hrAvg)+' bpm':'--'}</td><td class="n">${(m.lossPct||0).toFixed(1)}%</td><td>${esc(s.source||'')}</td><td><button data-a="open">Review</button> <button data-a="csv">CSV</button> <button data-a="json">JSON</button> <button data-a="del">Delete</button></td></tr>`}).join('')}
+const RV={s:null,out:null,beats:null,off:0,mode:'f',del:null};
+function openReview(id){const s=MEM.get(id);if(!s)return;RV.s=s;const p=process(s);RV.out=p.out;RV.beats=p.beats;RV.off=0;$('#review').hidden=false;
+  $('#rvTitle').textContent=s.id+(s.subject?' · '+s.subject:'');const m=s.summary||summarize(s);
+  const st=[[fmtT(m.dur),'Duration'],[m.hrAvg?Math.round(m.hrAvg)+' bpm':'--','Average HR'],[m.hrMin?Math.round(m.hrMin)+'–'+Math.round(m.hrMax):'--','HR range (bpm)'],[m.beats,'Beats detected'],[m.lossPct.toFixed(1)+'%','Packet loss'],[s.markers.length,'Markers'],[(s.device&&s.device.adc)||'--','ADC'],[m.missPct.toFixed(1)+'%','Missing samples']];
+  $('#rvStats').innerHTML=st.map(([a,b])=>`<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');
+  $('#rvNote').textContent=(s.placement?s.placement+' · ':'')+(s.notes?'Notes: '+s.notes+' · ':'')+'Click or drag the overview to move through the session. Red ticks are markers, grey bands are missing packets.';
+  document.querySelectorAll('#sessRows tr').forEach(r=>r.classList.toggle('sel',r.dataset.id===id));drawReview();$('#review').scrollIntoView({behavior:'smooth',block:'nearest'})}
+function drawReview(){C=C||colors($("#ecgBox"));const s=RV.s;if(!s||$('#review').hidden)return;const[x,W,H]=fit($('#rv'));const mm=W/250,win=10*s.fs;RV.off=Math.max(0,Math.min(RV.off,Math.max(0,s.ecg.length-win)));
+  const arr=new Float32Array(win).fill(NaN);for(let i=0;i<win;i++){const j=RV.off+i;if(j>=s.ecg.length)break;if(RV.mode==='f')arr[i]=RV.out[j];else{const r=s.ecg[j];arr[i]=r==null?NaN:r*LSB/s.gain-1650/s.gain}}
+  grid(x,W,H,mm);trace(x,arr,W,H,mm,10,0,0);x.font='12px Inter,sans-serif';
+  s.markers.forEach(m=>{if(m.i>=RV.off&&m.i<RV.off+win){const px=(m.i-RV.off)/win*W;x.strokeStyle=C.accent;x.beginPath();x.moveTo(px,0);x.lineTo(px,H);x.stroke();x.fillStyle=C.accent;x.fillText(m.label,px+4,16)}});
+  x.fillStyle=C.muted;RV.beats.forEach((b,k)=>{if(k&&b>=RV.off&&b<RV.off+win){const hr=60*s.fs/(b-RV.beats[k-1]);if(hr<250)x.fillText(Math.round(hr),(b-RV.off)/win*W-8,H-8)}});
+  $('#rvLbl').textContent=`${fmtT(RV.off/s.fs)}–${fmtT(Math.min(s.ecg.length,RV.off+win)/s.fs)} of ${fmtT(s.ecg.length/s.fs)} · 25 mm/s · 10 mm/mV · ${RV.mode==='f'?'filtered':'raw (DC removed)'}`;
+  const[o,OW,OH]=fit($('#ov'));o.fillStyle=C.paper;o.fillRect(0,0,OW,OH);const L=s.ecg.length,cols=Math.max(1,Math.floor(OW));
+  for(let c=0;c<cols;c++){const a=Math.floor(c/cols*L),b=Math.floor((c+1)/cols*L);let mn=1e9,mx=-1e9,miss=false;for(let j=a;j<b;j++){const v=RV.out[j];if(s.ecg[j]==null)miss=true;if(v===v){if(v<mn)mn=v;if(v>mx)mx=v}}
+    if(miss){o.fillStyle=C.g2;o.fillRect(c,0,1,OH)}if(mx>mn){o.fillStyle=C.trace;const y1=OH/2-mx*OH/2.6,y2=OH/2-mn*OH/2.6;o.fillRect(c,Math.max(0,y1),1,Math.max(1,Math.min(OH,y2)-Math.max(0,y1)))}}
+  s.markers.forEach(m=>{o.fillStyle=C.accent;o.fillRect(m.i/L*OW-1,0,2,OH)});
+  o.strokeStyle=C.accent;o.lineWidth=2;o.strokeRect(RV.off/L*OW+1,1,Math.max(4,win/L*OW-2),OH-2)}
+function toCSV(s){const{out}=process(s);const L=[`# Medi Patch session ${s.id}`,`# subject: ${s.subject||''}`,`# start: ${s.start}`,`# fs_hz: ${s.fs}`,`# frontend_gain: ${s.gain}`,`# source: ${s.source}`,`# device: ${JSON.stringify(s.device)}`,`# packets_rx: ${s.packets.rx}, packets_lost: ${s.packets.lost}`,`# notes: ${(s.notes||'').replace(/\n/g,' ')}`,
+  'i,t_s,ecg_raw_counts,ad8232_out_mV,ecg_mV_filtered,missing,lead_off,ax_mg,ay_mg,az_mg,gx_dps,gy_dps,gz_dps,marker'];
+  let li=0,cur=[0,0,0,0,0,0,0,0];const mk=new Map(s.markers.map(m=>[m.i,m.label]));
+  for(let i=0;i<s.ecg.length;i++){while(li<s.imu.length&&s.imu[li][0]<=i)cur=s.imu[li++];const r=s.ecg[i];const f=out[i];
+    L.push([i,(i/s.fs).toFixed(4),r==null?'':r,r==null?'':(r*LSB).toFixed(3),f===f?f.toFixed(4):'',r==null?1:0,cur[7]&3?1:0,cur[1],cur[2],cur[3],(cur[4]/10).toFixed(1),(cur[5]/10).toFixed(1),(cur[6]/10).toFixed(1),mk.has(i)?'"'+mk.get(i).replace(/"/g,"'")+'"':''].join(','))}
+  return L.join('\n')}
+async function download(name,text,type){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);log('Exported '+name,'ok')}catch(e){log('Export failed: '+e.message,'bad')}}
+function exportS(s,kind){if(kind==='csv')download(s.id+'.csv',toCSV(s),'text/csv');else download(s.id+'.json',JSON.stringify(s),'application/json')}
+
+/* ---------- demo session so Review works on first open ---------- */
+function demoSession(){const fs=250,dur=45,d=new Date(Date.now()-3600e3);const s={id:newId(d),v:1,subject:'DEMO-01',placement:'Lead I (RA–LA, RL ref)',notes:'Example session from the simulator: rest, then walking from 25 s.',start:d.toISOString(),fs,gain:1100,
+  source:'Simulator (demo)',device:{name:'MediPatch-SIM0',id:'MP-SIM0',fw:'0.1.0',hw:'Simulator',adc:'ADS1115',imu:'MPU6050'},packets:{rx:0,lost:0},markers:[{i:25*fs,label:'Start walking'}],ecg:[],imu:[]};
+  let ph=0,rr=.85,beat=0;const r=()=>Math.random()-.5;
+  for(let p=0;p<dur*fs/10;p++){const walk=p*10>=25*fs;if(p%37===36&&!walk){for(let i=0;i<10;i++)s.ecg.push(null);s.packets.lost++;continue}s.packets.rx++;
+    s.imu.push([s.ecg.length,walk?Math.round(120*Math.sin(p*.45)):18,walk?Math.round(-980+250*Math.sin(p*.45+1)):-985,150,0,0,0,16]);
+    for(let i=0;i<10;i++){const t=s.ecg.length/fs;ph+=1/(fs*rr);if(ph>=1){ph-=1;beat++;rr=(walk?.66:.85)*(1+.04*Math.sin(beat*.45)+.03*r())}
+      let mv=ecgShape(ph)+.15*Math.sin(2*Math.PI*.25*t)+.05*Math.sin(2*Math.PI*50*t)+.04*r();if(walk)mv+=.2*Math.sin(2*Math.PI*1.8*t)+.2*r();
+      s.ecg.push(Math.round((1650+mv*1100)/LSB))}}
+  s.summary=summarize(s);return s}
+
+/* ---------- wiring ---------- */
+$('#btConnect').onclick=connectBLE;$('#serBtn').onclick=connectSerial;
+$('#simBtn').onclick=()=>{if(S.src==='ble'||S.src==='serial'){log('Disconnect the patch before using the simulator','warn');return}startSim()};
+$('#scen').onchange=()=>{if(S.src==='sim')startSim()};
+$('#discBtn').onclick=disconnect;
+$('#freeze').onclick=e=>{S.freeze=!S.freeze;e.target.classList.toggle('on',S.freeze);e.target.textContent=S.freeze?'Resume':'Freeze'};
+function seg(id,fn){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));fn(b.dataset.v)})}
+seg('#gainSeg',v=>{V.gain=+v;$('#ecgLbl').textContent=`Lead I · ${V.speed} mm/s · ${V.gain} mm/mV · ${S.fs} Hz`});
+seg('#spdSeg',v=>{V.speed=+v;resetDisp()});
+seg('#rvMode',v=>{RV.mode=v;drawReview()});
+['#fHP','#fN','#fLP'].forEach(s=>$(s).onchange=()=>filt.reset());
+$('#recBtn').onclick=()=>S.rec?stopRec(true):startRec();
+$('#markBtn').onclick=mark;
+$('#discardBtn').onclick=()=>stopRec(false);
+$('#cStart').onclick=()=>ctrl([1]);$('#cStop').onclick=()=>ctrl([2]);$('#cId').onclick=()=>ctrl([6]);
+$('#cSd').onclick=()=>ctrl([S.st&&S.st.fl&2?4:3]);
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.metaKey||e.ctrlKey)return;if(e.key==='r'||e.key==='R'){S.rec?stopRec(true):startRec()}else if(e.key==='m'||e.key==='M')mark()});
+$('#sessRows').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const id=b.closest('tr').dataset.id,s=MEM.get(id);if(!s)return;const a=b.dataset.a;
+  if(a==='open')openReview(id);else if(a==='csv'||a==='json')exportS(s,a);
+  else if(a==='del'){if(RV.del!==id){RV.del=id;b.textContent='Confirm delete';setTimeout(()=>{if(RV.del===id){RV.del=null;b.textContent='Delete'}},3000);return}
+    RV.del=null;await dbDel(id);if(RV.s&&RV.s.id===id){RV.s=null;$('#review').hidden=true}log('Deleted '+id,'warn');listSessions()}});
+$('#rvPrev').onclick=()=>{if(RV.s){RV.off-=10*RV.s.fs;drawReview()}};
+$('#rvNext').onclick=()=>{if(RV.s){RV.off+=10*RV.s.fs;drawReview()}};
+$('#rvCsv').onclick=()=>RV.s&&exportS(RV.s,'csv');$('#rvJson').onclick=()=>RV.s&&exportS(RV.s,'json');
+$('#rvCopy').onclick=async()=>{if(!RV.s)return;try{await navigator.clipboard.writeText(toCSV(RV.s));log('CSV copied to clipboard','ok')}catch(e){log('Clipboard blocked here; use Export CSV','warn')}};
+{let drag=false;const ov=$('#ovBox');const go=e=>{if(!RV.s)return;const r=ov.getBoundingClientRect();RV.off=Math.round((e.clientX-r.left)/r.width*RV.s.ecg.length-5*RV.s.fs);drawReview()};
+  ov.addEventListener('pointerdown',e=>{drag=true;ov.setPointerCapture(e.pointerId);go(e)});ov.addEventListener('pointermove',e=>drag&&go(e));ov.addEventListener('pointerup',()=>drag=false)}
+async function importSession(s){if(!s||!s.id||!Array.isArray(s.ecg)||!s.fs)throw new Error('not a Medi Patch session');
+  s.imu=s.imu||[];s.markers=s.markers||[];s.packets=s.packets||{rx:0,lost:0};s.gain=s.gain||1100;s.summary=summarize(s);await dbPut(s);await listSessions(s.id);openReview(s.id);log('Imported '+s.id,'ok')}
+$('#imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await importSession(JSON.parse(await f.text()))}catch(err){log('Import failed: '+err.message,'bad')}e.target.value=''};
+/* ?session=<url> loads a session JSON on open, e.g. ?session=../data/samples/session_rest_walk.json */
+async function loadFromUrl(){const u=new URLSearchParams(location.search).get('session');if(!u)return;
+  try{const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);await importSession(await r.json())}catch(err){log('Could not load '+u+': '+err.message,'bad')}}
+const ro=new ResizeObserver(()=>drawReview());ro.observe($('#review'));
+
+(async()=>{DBH=await dbOpen();let all=await dbAll();if(!all.length){const d=demoSession();await dbPut(d)}await listSessions();
+  log('Dashboard ready. Packet format v1.');startSim();requestAnimationFrame(frame);loadFromUrl()})();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# Wokwi for VS Code. Build first:  pio run -e wokwi   (or -e wokwi_text for readable output)
+# then F1 -> "Wokwi: Start Simulator". See docs/WOKWI.md.
+[wokwi]
+version = 1
+firmware = '.pio/build/wokwi/firmware.bin'
+elf = '.pio/build/wokwi/firmware.elf'
+# For the readable text build, swap the two lines above for:
+# firmware = '.pio/build/wokwi_text/firmware.bin'
+# elf = '.pio/build/wokwi_text/firmware.elf'
+
+# Expose the simulated USB serial port on TCP 4000 so host tools can read it:
+#   python ../tools/decode_serial.py rfc2217://localhost:4000
+rfc2217ServerPort = 4000

@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "author": "Medi Patch",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-xiao-esp32-c3",
+      "id": "xiao",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-mpu6050",
+      "id": "imu",
+      "top": -150,
+      "left": 180,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "ecg_pot",
+      "top": -160,
+      "left": -230,
+      "attrs": {
+        "value": "512"
+      }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "bat_pot",
+      "top": -160,
+      "left": -110,
+      "attrs": {
+        "value": "620"
+      }
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "sw_lo_plus",
+      "top": 120,
+      "left": -230,
+      "attrs": {
+        "value": "0"
+      }
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "sw_lo_minus",
+      "top": 120,
+      "left": -160,
+      "attrs": {
+        "value": "0"
+      }
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "sw_ecg_src",
+      "top": 120,
+      "left": -90,
+      "attrs": {
+        "value": "1"
+      }
+    },
+    {
+      "type": "wokwi-microsd-card",
+      "id": "sd",
+      "top": 40,
+      "left": 200,
+      "rotate": 90,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-text",
+      "id": "t1",
+      "top": -190,
+      "left": -250,
+      "attrs": {
+        "text": "ECG input (pot)"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "t2",
+      "top": -190,
+      "left": -120,
+      "attrs": {
+        "text": "Battery divider"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "t3",
+      "top": 170,
+      "left": -250,
+      "attrs": {
+        "text": "LO+   LO-   pot|gen ECG"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "imu:VCC",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "imu:GND",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "imu:SDA",
+      "xiao:D4",
+      "blue",
+      []
+    ],
+    [
+      "imu:SCL",
+      "xiao:D5",
+      "gold",
+      []
+    ],
+    [
+      "imu:AD0",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "ecg_pot:VCC",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "ecg_pot:GND",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "ecg_pot:SIG",
+      "xiao:D1",
+      "orange",
+      []
+    ],
+    [
+      "bat_pot:VCC",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "bat_pot:GND",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "bat_pot:SIG",
+      "xiao:D0",
+      "purple",
+      []
+    ],
+    [
+      "sw_lo_plus:1",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "sw_lo_plus:3",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "sw_lo_plus:2",
+      "xiao:D2",
+      "green",
+      []
+    ],
+    [
+      "sw_lo_minus:1",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "sw_lo_minus:3",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "sw_lo_minus:2",
+      "xiao:D3",
+      "limegreen",
+      []
+    ],
+    [
+      "sw_ecg_src:1",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "sw_ecg_src:3",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "sw_ecg_src:2",
+      "xiao:D6",
+      "cyan",
+      []
+    ],
+    [
+      "sd:VCC",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "sd:GND",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "sd:CS",
+      "xiao:D7",
+      "magenta",
+      []
+    ],
+    [
+      "sd:SCK",
+      "xiao:D8",
+      "gray",
+      []
+    ],
+    [
+      "sd:DO",
+      "xiao:D9",
+      "white",
+      []
+    ],
+    [
+      "sd:DI",
+      "xiao:D10",
+      "violet",
+      []
+    ]
+  ],
+  "dependencies": {}
+}
