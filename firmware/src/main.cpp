@@ -31,12 +31,19 @@ struct PacketSlot {
 };
 
 QueueHandle_t s_packets = nullptr;
+// Serialises the producer's send/drop-oldest/retry with the consumer's receive.
+// Held only around non-blocking queue calls.
+SemaphoreHandle_t s_queue_lock = nullptr;
 TaskHandle_t s_sample_task = nullptr;
 std::atomic<uint16_t> s_pending_fs{0};
 std::atomic<bool> s_send_info{true};
 std::atomic<uint32_t> s_identify_until{0};
-uint16_t s_seq = 0;            // sample task only
 uint32_t s_last_seq_sent = 0;  // link task only, for the Wokwi text line
+
+// Latest values for the Wokwi text line: written by the sample task, read by the
+// link task. Guarded by s_last_mux.
+portMUX_TYPE s_last_mux = portMUX_INITIALIZER_UNLOCKED;
+uint16_t s_seq = 0;
 int16_t s_last_ecg = 0;
 imu::Sample s_last_imu{};
 
@@ -52,14 +59,26 @@ void i2c_scan() {
 }
 
 void enqueue(const PacketSlot& slot) {
-  if (xQueueSend(s_packets, &slot, 0) == pdTRUE) return;
-  // Queue full: drop the oldest packet, never block sampling.
-  PacketSlot old;
-  if (xQueueReceive(s_packets, &old, 0) == pdTRUE) {
-    g_state.dropped_samples += old.data[8];
-    g_state.overflow = true;
+  xSemaphoreTake(s_queue_lock, portMAX_DELAY);
+  if (xQueueSend(s_packets, &slot, 0) != pdTRUE) {
+    // Queue full: drop the oldest packet, never block sampling.
+    PacketSlot old;
+    if (xQueueReceive(s_packets, &old, 0) == pdTRUE) {
+      g_state.dropped_samples += old.data[8];
+      g_state.overflow = true;
+    }
+    xQueueSend(s_packets, &slot, 0);
   }
-  xQueueSend(s_packets, &slot, 0);
+  xSemaphoreGive(s_queue_lock);
+}
+
+// Waits up to timeout for a packet without holding the lock, then takes it under the lock.
+bool dequeue(PacketSlot& slot, TickType_t timeout) {
+  if (xQueuePeek(s_packets, &slot, timeout) != pdTRUE) return false;
+  xSemaphoreTake(s_queue_lock, portMAX_DELAY);
+  const bool got = xQueueReceive(s_packets, &slot, 0) == pdTRUE;
+  xSemaphoreGive(s_queue_lock);
+  return got;
 }
 
 void sample_task(void*) {
@@ -89,7 +108,9 @@ void sample_task(void*) {
         memcpy(pkt.accel_mg, s.accel_mg, sizeof s.accel_mg);
         memcpy(pkt.gyro_dps10, s.gyro_dps10, sizeof s.gyro_dps10);
         pkt.flags |= mp::ECG_F_IMU_VALID;
+        portENTER_CRITICAL(&s_last_mux);
         s_last_imu = s;
+        portEXIT_CRITICAL(&s_last_mux);
       }
       lo_any = 0;
     }
@@ -99,11 +120,13 @@ void sample_task(void*) {
 
     if (idx >= ECG_SAMPLES_PER_PKT) {
       idx = 0;
-      pkt.seq = s_seq++;  // keeps counting while disconnected so hosts see gaps
       pkt.flags |= lo_any;
       if (g_state.sd_logging) pkt.flags |= mp::ECG_F_SD_LOG;
       if (g_state.overflow.exchange(false)) pkt.flags |= mp::ECG_F_OVERFLOW;
+      portENTER_CRITICAL(&s_last_mux);
+      pkt.seq = s_seq++;  // keeps counting while disconnected so hosts see gaps
       s_last_ecg = pkt.ecg[ECG_SAMPLES_PER_PKT - 1];
+      portEXIT_CRITICAL(&s_last_mux);
 
       PacketSlot slot;
       slot.len = static_cast<uint8_t>(mp::encode_ecg(pkt, slot.data, sizeof slot.data));
@@ -134,13 +157,19 @@ size_t build_status(uint8_t* out, size_t cap) {
 
 void wokwi_text_line() {
 #if defined(WOKWI_TEXT)
+  portENTER_CRITICAL(&s_last_mux);
+  const uint16_t seq = s_seq;
+  const int16_t ecg = s_last_ecg;
+  const imu::Sample imu_s = s_last_imu;
+  portEXIT_CRITICAL(&s_last_mux);
+
   const bool gen = digitalRead(PIN_ADS_RDY) == HIGH;
   Serial.printf("t=%lus seq=%u fs=%u lo=%u%u ecg=%d (%.1f mV) acc=%d,%d,%d mg bat=%umV %u%% drop=%lu src=%s\r\n",
-                static_cast<unsigned long>(millis() / 1000), static_cast<unsigned>(s_seq),
+                static_cast<unsigned long>(millis() / 1000), static_cast<unsigned>(seq),
                 static_cast<unsigned>(g_state.fs_hz.load()),
                 digitalRead(PIN_LO_PLUS) == HIGH, digitalRead(PIN_LO_MINUS) == HIGH,
-                s_last_ecg, s_last_ecg * 0.125f, s_last_imu.accel_mg[0], s_last_imu.accel_mg[1],
-                s_last_imu.accel_mg[2], static_cast<unsigned>(g_state.battery_mv.load()),
+                ecg, ecg * 0.125f, imu_s.accel_mg[0], imu_s.accel_mg[1],
+                imu_s.accel_mg[2], static_cast<unsigned>(g_state.battery_mv.load()),
                 static_cast<unsigned>(g_state.battery_pct.load()),
                 static_cast<unsigned long>(g_state.dropped_samples.load()), gen ? "generated" : "pot");
 #endif
@@ -153,7 +182,7 @@ void link_task(void*) {
   for (;;) {
     serial_link::poll();
 
-    if (xQueueReceive(s_packets, &slot, pdMS_TO_TICKS(10)) == pdTRUE) {
+    if (dequeue(slot, pdMS_TO_TICKS(10))) {
       ble_link::send_ecg(slot.data, slot.len);
       if (g_state.streaming) serial_link::send_payload(slot.data, slot.len);
       ++s_last_seq_sent;
@@ -240,6 +269,7 @@ void setup() {
   ble_link::begin();
 
   s_packets = xQueueCreate(PKT_QUEUE_DEPTH, sizeof(PacketSlot));
+  s_queue_lock = xSemaphoreCreateMutex();
   xTaskCreate(link_task, "link", 6144, nullptr, 3, nullptr);
   xTaskCreate(sample_task, "sample", 4096, nullptr, configMAX_PRIORITIES - 2, &s_sample_task);
 }

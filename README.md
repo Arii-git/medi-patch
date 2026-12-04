@@ -15,6 +15,8 @@ XIAO ESP32C3, AD8232 + ADS1115 ECG front end, MPU-6050 IMU, LiPo, microSD, strea
 [bradycardia](https://Arii-git.github.io/medi-patch/dashboard/?session=../data/samples/session_brady.json) ·
 [post-exercise](https://Arii-git.github.io/medi-patch/dashboard/?session=../data/samples/session_exercise.json)
 
+**New here?** The [user guide](docs/USER_GUIDE.md) explains every part in plain language: the dashboard controls, demo sessions, tools, firmware builds, a demo script and the roadmap.
+
 ---
 
 ## Overview
