@@ -43,3 +43,19 @@ jobs:
         run: python tools/decode_serial.py data/samples/serial_capture.bin | tail -5
       - name: Convert the sample SD log
         run: python tools/sd_to_csv.py data/samples/sd_log_sample.bin --out /tmp/sd.csv --json /tmp/sd.json
+      - name: Build a dashboard session from the sample capture
+        run: python tools/decode_serial.py data/samples/serial_capture.bin --json /tmp/serial.json | tail -2
+
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1.65.2
+          npx playwright install --with-deps chromium
+      - name: Load every sample session in the dashboard (no console errors, summaries match Python)
+        run: node tools/dashboard_check.mjs

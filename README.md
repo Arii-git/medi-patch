@@ -99,6 +99,8 @@ pip install -r tools/requirements.txt
 python tools/gen_demo_data.py                                   # regenerate data/samples
 python tools/decode_serial.py data/samples/serial_capture.bin   # or COM5 / rfc2217://localhost:4000
 python tools/sd_to_csv.py data/samples/sd_log_sample.bin --json session.json
+python tools/decode_serial.py data/samples/serial_capture.bin --json captures/serial.json   # -> dashboard session
+node tools/dashboard_check.mjs        # headless dashboard check (needs: npm install --no-save playwright)
 ```
 
 ## Hardware

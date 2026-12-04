@@ -34,7 +34,7 @@ Advertising restarts automatically on disconnect. Subscribing to the ECG charact
 | 1 | u8 | flags: b0 LO+, b1 LO-, b2 SD logging, b3 device buffer overflow since last packet, b4 IMU valid |
 | 2 | u16 | seq, +1 per packet, wraps at 65535, keeps counting while disconnected (gaps = lost packets) |
 | 4 | u32 | t_ms, device `millis()` of the first sample |
-| 8 | u8 | n, samples in this packet (10) |
+| 8 | u8 | n, samples in this packet (10; receivers reject n > 40) |
 | 9 | u8 | reserved, 0 |
 | 10 | i16 x3 | ax, ay, az in mg (MPU-6050, +/-2 g) |
 | 16 | i16 x3 | gx, gy, gz in 0.1 deg/s (+/-250 deg/s) |
@@ -87,6 +87,7 @@ A5 5A len payload[len] xor(payload)
 
 921600 baud (ignored by USB CDC). Payload types: `0x01` ECG, `0x02` status, `0x03` + device-info JSON.
 Hosts send control opcodes in the same framing. Anything outside a valid frame (boot text, noise) is skipped by every parser.
+A frame needs `len` >= 1 and a matching XOR; zero-length frames are ignored.
 
 ## microSD log
 

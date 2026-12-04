@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Medi Patch Monitor: live single-lead ECG + IMU dashboard over Web Bluetooth or USB serial.">
 <title>Medi Patch Monitor</title>
+<link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -327,7 +328,7 @@ function log(msg,cls=''){const d=document.createElement('div');const t=document.
 function onEcg(dv){
   if(dv.byteLength<22||dv.getUint8(0)!==1)return;
   const flags=dv.getUint8(1),seq=dv.getUint16(2,true),n=dv.getUint8(8);
-  if(dv.byteLength<22+2*n)return;
+  if(n>40||dv.byteLength<22+2*n)return;
   const imu=[0,1,2,3,4,5].map(k=>dv.getInt16(10+2*k,true));
   S.lastRx=performance.now();S.rxT.push(S.lastRx);S.pkts++;
   if(S.lastSeq!==null){const gap=(seq-((S.lastSeq+1)&0xffff))&0xffff;
@@ -427,7 +428,7 @@ async function connectSerial(){if(!navigator.serial){btHelp('Web Serial is not a
 async function serialLoop(port){const rd=port.readable.getReader();S.reader=rd;let buf=new Uint8Array(0);
   try{for(;;){const{value,done}=await rd.read();if(done)break;const nb=new Uint8Array(buf.length+value.length);nb.set(buf);nb.set(value,buf.length);buf=nb;let i=0;
     while(buf.length-i>=4){if(buf[i]!==0xA5||buf[i+1]!==0x5A){i++;continue}const len=buf[i+2];if(buf.length-i<4+len)break;const p=buf.slice(i+3,i+3+len);let x=0;for(const b of p)x^=b;
-      if(x===buf[i+3+len]){const dv=new DataView(p.buffer);if(p[0]===1)onEcg(dv);else if(p[0]===2)onStatus(dv);else if(p[0]===3){try{S.info=JSON.parse(new TextDecoder().decode(p.slice(1)));if(S.info.gain)S.gainFE=+S.info.gain;if(S.info.fs&&+S.info.fs!==S.fs)setFs(+S.info.fs);applyInfo()}catch(e){}}i+=4+len}else i+=2}
+      if(len&&x===buf[i+3+len]){const dv=new DataView(p.buffer);if(p[0]===1)onEcg(dv);else if(p[0]===2)onStatus(dv);else if(p[0]===3){try{S.info=JSON.parse(new TextDecoder().decode(p.slice(1)));if(S.info.gain)S.gainFE=+S.info.gain;if(S.info.fs&&+S.info.fs!==S.fs)setFs(+S.info.fs);applyInfo()}catch(e){}}i+=4+len}else i+=2}
     buf=buf.slice(i)}}catch(e){log('Serial error: '+e.message,'bad')}
   finally{try{rd.releaseLock()}catch(e){}try{await port.close()}catch(e){}}
   log(S.manual?'USB serial closed':'USB serial lost',S.manual?'':'bad');S.src=null;setConn('idle')}
@@ -481,8 +482,8 @@ function readouts(){const now=performance.now();S.rxT=S.rxT.filter(t=>now-t<2000
   if(S.src&&!live&&S.lastRx&&S.conn!=='reconnecting')setState('#dLast','No data for '+((now-S.lastRx)/1000).toFixed(1)+' s','s-bad');
   const R=S.rec;if(R){const el=R.ecg.length/S.fs;setTxt('#recT',fmtT(el));setTxt('#recBig',fmtT(el));setTxt('#recSub','Recording · '+R.markers.length+' markers');
     setTxt('#recInfo',R.id+' · started '+clock(new Date(R.start))+' · '+R.ecg.length.toLocaleString()+' samples')}}
-function frame(){C=C||colors($('#ecgBox'));drawECG();drawIMU();
-  if(performance.now()-S.beatAt<120)$('#heart').classList.add('beat');else $('#heart').classList.remove('beat');requestAnimationFrame(frame)}
+function drawLoop(){C=C||colors($('#ecgBox'));drawECG();drawIMU();
+  if(performance.now()-S.beatAt<120)$('#heart').classList.add('beat');else $('#heart').classList.remove('beat');requestAnimationFrame(drawLoop)}
 setInterval(readouts,250);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{C=null});
 new MutationObserver(()=>{C=null}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
@@ -595,7 +596,7 @@ async function loadFromUrl(){const u=new URLSearchParams(location.search).get('s
 const ro=new ResizeObserver(()=>drawReview());ro.observe($('#review'));
 
 (async()=>{DBH=await dbOpen();let all=await dbAll();if(!all.length){const d=demoSession();await dbPut(d)}await listSessions();
-  log('Dashboard ready. Packet format v1.');startSim();requestAnimationFrame(frame);loadFromUrl()})();
+  log('Dashboard ready. Packet format v1.');startSim();requestAnimationFrame(drawLoop);loadFromUrl()})();
 }
 </script>
 </body>

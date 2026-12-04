@@ -11,6 +11,7 @@ import struct
 from dataclasses import dataclass, field
 
 PKT_ECG, PKT_STATUS, PKT_INFO = 0x01, 0x02, 0x03
+ECG_MAX_N = 40                                  # samples per ECG packet, same limit as the firmware
 ECG_HDR = struct.Struct("<BBHIBB3h3h")          # 22 bytes
 STATUS = struct.Struct("<BBHbBHIHBB")           # 16 bytes
 SYNC = b"\xA5\x5A"
@@ -28,6 +29,8 @@ class EcgPacket:
     ecg: list = field(default_factory=list)
 
     def encode(self) -> bytes:
+        if len(self.ecg) > ECG_MAX_N:
+            raise ValueError(f"at most {ECG_MAX_N} samples per packet")
         head = ECG_HDR.pack(PKT_ECG, self.flags, self.seq & 0xFFFF, self.t_ms & 0xFFFFFFFF,
                             len(self.ecg), 0, *self.accel_mg, *self.gyro_dps10)
         return head + struct.pack(f"<{len(self.ecg)}h", *self.ecg)
@@ -35,7 +38,7 @@ class EcgPacket:
     @classmethod
     def decode(cls, b: bytes) -> "EcgPacket":
         t, flags, seq, t_ms, n, _r, ax, ay, az, gx, gy, gz = ECG_HDR.unpack_from(b)
-        if t != PKT_ECG or len(b) < ECG_HDR.size + 2 * n:
+        if t != PKT_ECG or n > ECG_MAX_N or len(b) < ECG_HDR.size + 2 * n:
             raise ValueError("not an ECG packet")
         ecg = list(struct.unpack_from(f"<{n}h", b, ECG_HDR.size))
         return cls(flags, seq, t_ms, (ax, ay, az), (gx, gy, gz), ecg)

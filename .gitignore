@@ -8,6 +8,9 @@ firmware/.pio/
 .vscode/*
 !.vscode/extensions.json
 
+# Node (dashboard check installs playwright with --no-save)
+node_modules/
+
 # Python
 __pycache__/
 *.py[cod]

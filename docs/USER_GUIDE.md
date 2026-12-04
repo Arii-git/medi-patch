@@ -214,6 +214,7 @@ pip install -r tools/requirements.txt
 | `decode_serial.py` | reads patch packets from a file, a COM port or the Wokwi simulator and prints packet rate, sequence gaps, loss and a PASS/FAIL line | `python tools/decode_serial.py data/samples/serial_capture.bin` |
 | `sd_to_csv.py` | converts a microSD log to CSV, and optionally to a session JSON for the dashboard | `python tools/sd_to_csv.py data/samples/sd_log_sample.bin --json session.json` |
 | `mp_protocol.py` | the shared packet encoder/decoder the other tools use (not run on its own) | |
+| `dashboard_check.mjs` | opens every demo session in a headless browser, fails on console errors and checks that the dashboard's beats, HR and loss match the Python summary | `node tools/dashboard_check.mjs` |
 
 More options:
 
@@ -224,9 +225,16 @@ python tools/decode_serial.py COM5 --seconds 30 --save capture.bin
 python tools/decode_serial.py rfc2217://localhost:4000 --seconds 15
 # print every ECG packet
 python tools/decode_serial.py data/samples/serial_capture.bin -v
+# turn a capture into a dashboard session (open it with ?session=../captures/wokwi.json)
+python tools/decode_serial.py captures/wokwi.bin --json captures/wokwi.json
+# check specific session files in the dashboard, using an installed Edge instead of a downloaded browser
+node tools/dashboard_check.mjs captures/wokwi.json --channel msedge
 # choose the CSV name and sample rate
 python tools/sd_to_csv.py MP_3_1.bin --out MP_3_1.csv --fs 250
 ```
+
+`dashboard_check.mjs` needs Node and the Playwright package, which we do not commit:
+`npm install --no-save playwright`, then `npx playwright install chromium` (or pass `--channel msedge`).
 
 ## 7. Firmware: build, flash, simulate
 

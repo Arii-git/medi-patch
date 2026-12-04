@@ -13,6 +13,7 @@ python -m http.server 8000      # from the repo root
 - **Record / Mark**: sessions are saved in the browser (IndexedDB)
 - **Review**: 10 s window, overview scrubber, markers, gaps; export CSV or JSON; import JSON
 - `?session=<url>` opens a session file on load, e.g. `?session=../data/samples/session_rest_walk.json`
+- `node tools/dashboard_check.mjs` loads every demo session headless and compares the summary with Python
 
 Web Bluetooth and Web Serial only work in Chrome or Edge on `http://localhost` or HTTPS. Firefox and Safari can still use the simulator and review.
 
