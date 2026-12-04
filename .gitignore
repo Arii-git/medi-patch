@@ -33,3 +33,4 @@ desktop.ini
 # Secrets
 .env
 *.pem
+.agx.index/

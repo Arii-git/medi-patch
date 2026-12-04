@@ -89,8 +89,7 @@ bool begin() {
       svc->createCharacteristic(kCtrl, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
   ctrl->setCallbacks(&s_ctrl_cb);
   s_info = svc->createCharacteristic(kInfo, NIMBLE_PROPERTY::READ, 256);
-  refresh_info();
-  svc->start();
+  refresh_info();  // NimBLE 2.x starts the service when advertising starts
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->setName(device_info::ble_name());

@@ -26,7 +26,8 @@ size_t json(char* out, size_t cap) {
       "{\"id\":\"MP-%s\",\"name\":\"%s\",\"fw\":\"%s\",\"hw\":\"%s\",\"adc\":\"%s\","
       "\"fs\":%u,\"n\":%u,\"gain\":%u,\"imu\":\"MPU6050\"}",
       s_id, s_name, FW_VERSION_STR, HW_REVISION_STR, ECG_ADC_NAME,
-      static_cast<unsigned>(g_state.fs_hz.load()), ECG_SAMPLES_PER_PKT, ECG_FRONTEND_GAIN);
+      static_cast<unsigned>(g_state.fs_hz.load()), static_cast<unsigned>(ECG_SAMPLES_PER_PKT),
+      static_cast<unsigned>(ECG_FRONTEND_GAIN));
   return (n > 0 && static_cast<size_t>(n) < cap) ? static_cast<size_t>(n) : 0;
 }
 

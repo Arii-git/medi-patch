@@ -92,7 +92,7 @@ class FrameParser {
 
  private:
   enum State : uint8_t { SYNC0, SYNC1, LEN, DATA, CHECK } st_ = SYNC0;
-  uint8_t buf_[255];
+  uint8_t buf_[255] = {};
   uint8_t len_ = 0;
   uint8_t idx_ = 0;
   uint32_t errors_ = 0;
