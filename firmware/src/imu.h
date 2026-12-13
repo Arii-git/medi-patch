@@ -9,7 +9,7 @@ struct Sample {
   int16_t gyro_dps10[3];
 };
 
-bool begin();                 // +/-2 g, +/-250 dps, DLPF ~44 Hz
+bool begin();                 // +/-8 g, +/-500 dps, DLPF ~44 Hz
 bool read(Sample& out);       // false on I2C error
 
 }  // namespace imu

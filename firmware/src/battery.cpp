@@ -2,6 +2,10 @@
 
 #include "pins.h"
 
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+#include "soc/usb_serial_jtag_reg.h"
+#endif
+
 namespace battery {
 namespace {
 // Resting LiPo discharge curve, mV -> % (approximate, single cell).
@@ -33,6 +37,52 @@ uint8_t percent(uint16_t mv) {
     }
   }
   return 0;
+}
+
+namespace {
+constexpr int kWin = 8;          // seconds of history
+uint16_t s_hist[kWin] = {0};
+int s_n = 0, s_i = 0;
+uint32_t s_last_frame = 0xFFFFFFFF;
+uint8_t s_usb_hold = 0;
+
+// A USB host sends a start-of-frame every 1 ms; the USB Serial/JTAG block
+// counts them. If the count moved since last second, a host is attached.
+bool usb_host_present() {
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+  const uint32_t f = REG_READ(USB_SERIAL_JTAG_FRAM_NUM_REG) & USB_SERIAL_JTAG_SOF_FRAME_INDEX;
+  const bool moved = (s_last_frame != 0xFFFFFFFF) && (f != s_last_frame);
+  s_last_frame = f;
+  if (moved) s_usb_hold = 3;           // keep "USB" for 3 s to ride over a glitch
+  else if (s_usb_hold) --s_usb_hold;
+  return s_usb_hold > 0;
+#else
+  return false;
+#endif
+}
+}  // namespace
+
+State update(uint16_t mv) {
+  s_hist[s_i] = mv;
+  s_i = (s_i + 1) % kWin;
+  if (s_n < kWin) ++s_n;
+  uint16_t lo = 0xFFFF, hi = 0;
+  uint32_t sum = 0;
+  for (int k = 0; k < s_n; ++k) {
+    lo = min(lo, s_hist[k]);
+    hi = max(hi, s_hist[k]);
+    sum += s_hist[k];
+  }
+  State st{};
+  st.usb = usb_host_present();
+  st.mv = static_cast<uint16_t>(sum / s_n);      // 8 s average: no more jumping %
+  st.pct = percent(st.mv);
+  // A real cell changes by a few mV per second. A swing of more than 150 mV,
+  // or more than 4.30 V, on USB means the charger is feeding an empty BAT+.
+  st.no_battery = st.usb && s_n >= 3 && (hi - lo > 150 || hi > 4300);
+  if (!st.usb && (st.mv < 2500 || st.mv > 4500)) st.no_battery = true;  // divider not wired
+  st.charging = st.usb && !st.no_battery && st.mv < 4150;
+  return st;
 }
 
 }  // namespace battery

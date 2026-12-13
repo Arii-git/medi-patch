@@ -23,5 +23,13 @@ struct AppState {
 
 extern AppState g_state;
 
+// Where a control command came from, so replies (PONG, OTA status) go back
+// over the same transport: BLE Aux notifications or USB serial frames.
+enum class Link : uint8_t { Ble, Serial };
+
 // Implemented in main.cpp, called by BLE and serial when a control write arrives.
-void handle_control(const uint8_t* data, size_t len);
+// BLE calls it from the NimBLE host task, serial from the link task.
+void handle_control(const uint8_t* data, size_t len, Link from);
+// Implemented in main.cpp: sends a reply packet (PONG, OTA status) to one link.
+// Serial replies must only be sent from the link task (it owns the USB port).
+void send_reply(Link to, const uint8_t* p, size_t n);

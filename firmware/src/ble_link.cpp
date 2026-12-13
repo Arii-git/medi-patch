@@ -9,6 +9,7 @@ bool send_ecg(const uint8_t*, size_t) { return false; }
 void send_status(const uint8_t*, size_t) {}
 void refresh_info() {}
 void poll_rssi() {}
+void send_aux(const uint8_t*, size_t) {}
 }  // namespace ble_link
 #else
 
@@ -27,11 +28,18 @@ const char* kEcg = MP_UUID("2");
 const char* kStatus = MP_UUID("3");
 const char* kCtrl = MP_UUID("4");
 const char* kInfo = MP_UUID("5");
+const char* kAux = MP_UUID("6");
+
+// ATT MTU we ask for: 247 gives 244-byte writes (one OTA chunk + header in a
+// single packet). Hosts that settle on less send smaller chunks.
+constexpr uint16_t kMtu = 247;
+constexpr uint16_t kCtrlMaxLen = kMtu - 3;
 
 NimBLEServer* s_server = nullptr;
 NimBLECharacteristic* s_ecg = nullptr;
 NimBLECharacteristic* s_status = nullptr;
 NimBLECharacteristic* s_info = nullptr;
+NimBLECharacteristic* s_aux = nullptr;
 volatile uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 
 class ServerCb : public NimBLEServerCallbacks {
@@ -48,6 +56,7 @@ class ServerCb : public NimBLEServerCallbacks {
     g_state.ble_subscribed = false;
     g_state.rssi_dbm = 0;
     DLOG("BLE disconnected, reason %d; advertising again", reason);
+    (void)reason;  // only logged in debug builds
   }
 };
 
@@ -61,8 +70,10 @@ class EcgCb : public NimBLECharacteristicCallbacks {
 
 class CtrlCb : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+    // Runs in the NimBLE host task. OTA commands are only queued here (see
+    // ota.h); everything else is quick.
     const NimBLEAttValue& v = c->getValue();
-    handle_control(v.data(), v.size());
+    handle_control(v.data(), v.size(), Link::Ble);
   }
 };
 
@@ -75,7 +86,7 @@ CtrlCb s_ctrl_cb;
 bool begin() {
   if (!NimBLEDevice::init(device_info::ble_name())) return false;
   NimBLEDevice::setPower(9);  // +9 dBm
-  NimBLEDevice::setMTU(185);
+  NimBLEDevice::setMTU(kMtu);
 
   s_server = NimBLEDevice::createServer();
   s_server->setCallbacks(&s_server_cb, false);
@@ -86,9 +97,10 @@ bool begin() {
   s_ecg->setCallbacks(&s_ecg_cb);
   s_status = svc->createCharacteristic(kStatus, NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ);
   NimBLECharacteristic* ctrl =
-      svc->createCharacteristic(kCtrl, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+      svc->createCharacteristic(kCtrl, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR, kCtrlMaxLen);
   ctrl->setCallbacks(&s_ctrl_cb);
   s_info = svc->createCharacteristic(kInfo, NIMBLE_PROPERTY::READ, 256);
+  s_aux = svc->createCharacteristic(kAux, NIMBLE_PROPERTY::NOTIFY, 32);
   refresh_info();  // NimBLE 2.x starts the service when advertising starts
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
@@ -117,6 +129,10 @@ void refresh_info() {
   char buf[256];
   const size_t n = device_info::json(buf, sizeof buf);
   if (s_info && n) s_info->setValue(reinterpret_cast<const uint8_t*>(buf), n);
+}
+
+void send_aux(const uint8_t* p, size_t n) {
+  if (s_aux && g_state.ble_connected) s_aux->notify(p, n);
 }
 
 void poll_rssi() {

@@ -2,6 +2,7 @@
 
 #include <Wire.h>
 
+#include "config.h"
 #include "pins.h"
 
 namespace imu {
@@ -38,8 +39,10 @@ bool begin() {
   if (who != 0x68 && who != 0x70 && who != 0x72) return false;  // 6050 and common clones
   return write_reg(REG_PWR_MGMT_1, 0x01) &&    // wake, PLL with X gyro
          write_reg(REG_CONFIG, 0x03) &&        // DLPF ~44 Hz
-         write_reg(REG_GYRO_CONFIG, 0x00) &&   // +/-250 dps, 131 LSB/dps
-         write_reg(REG_ACCEL_CONFIG, 0x00);    // +/-2 g, 16384 LSB/g
+         // Ranges sized for fall detection: an impact is > 2.5 g (a +/-2 g
+         // range would clip it) and a tumble can exceed 250 deg/s.
+         write_reg(REG_GYRO_CONFIG, 0x08) &&   // +/-500 dps, 65.5 LSB/dps
+         write_reg(REG_ACCEL_CONFIG, 0x10);    // +/-8 g, 4096 LSB/g
 }
 
 bool read(Sample& out) {
@@ -48,9 +51,17 @@ bool read(Sample& out) {
   for (int k = 0; k < 3; ++k) {
     const int16_t a = static_cast<int16_t>((b[2 * k] << 8) | b[2 * k + 1]);
     const int16_t g = static_cast<int16_t>((b[8 + 2 * k] << 8) | b[9 + 2 * k]);
-    out.accel_mg[k] = static_cast<int16_t>((static_cast<int32_t>(a) * 1000) / 16384);
-    out.gyro_dps10[k] = static_cast<int16_t>((static_cast<int32_t>(g) * 10) / 131);
+    out.accel_mg[k] = static_cast<int16_t>((static_cast<int32_t>(a) * 1000) / 4096);
+    out.gyro_dps10[k] = static_cast<int16_t>((static_cast<int32_t>(g) * 100) / 655);
   }
+  // From here on every consumer (packets, tilt, fall detection) sees the body
+  // frame: +Y to the head, +Z out of the chest, +X the wearer's left.
+#if IMU_MOUNT_ROT180
+  for (int k = 0; k < 2; ++k) {  // 180 degrees about Z: x -> -x, y -> -y
+    out.accel_mg[k] = static_cast<int16_t>(-out.accel_mg[k]);
+    out.gyro_dps10[k] = static_cast<int16_t>(-out.gyro_dps10[k]);
+  }
+#endif
   return true;
 }
 

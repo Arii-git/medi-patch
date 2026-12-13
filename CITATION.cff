@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+type: software
+title: "Medi Patch: A Low-Cost Wearable Single-Lead ECG and Motion Patch with an Open Wire Format and Browser Dashboard"
+version: 1.1.0
+date-released: 2026-12-13
+license: MIT
+repository-code: "https://github.com/Arii-git/medi-patch"
+url: "https://arii-git.github.io/medi-patch/"
+authors:
+  - family-names: Chordia
+    given-names: Arihant
+    affiliation: "Department of Electronics and Communication Engineering, SRM Institute of Science and Technology, Kattankulathur, Chennai, India"
+keywords:
+  - ECG
+  - wearable
+  - ESP32-C3
+  - AD8232
+  - Bluetooth Low Energy
+  - Web Bluetooth
+  - IMU
+  - fall detection

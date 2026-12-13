@@ -3,10 +3,14 @@ item,qty,part,function,interface,notes,unit_cost_inr
 2,1,AD8232 ECG module,single-lead ECG front end (gain 1100),analog + LO+/LO-,3 lead cable,
 3,3,Gel snap electrodes,RA / LA / RL,snap,disposable,
 4,1,ADS1115 16-bit ADC module,primary ECG ADC 250 SPS,I2C 0x48,GAIN_ONE 125 uV/LSB,
-5,1,MPU-6050 module,accelerometer + gyroscope,I2C 0x68,25 Hz readout,
-6,1,Mini microSD card module,raw packet logging,SPI,prefer a 3.3 V module,
+5,1,MPU-6050 (SmartElex 6-DoF breakout),accelerometer + gyroscope,I2C 0x68,AD0 jumper open; 25 Hz readout,
+6,1,3.3 V microSD breakout (6-pin; no regulator),raw packet logging,SPI,not the 5 V AMS1117 module,
 7,1,microSD card,log storage,,FAT32 4-32 GB,
-8,1,Witty Fox 3.7 V 400 mAh LiPo,battery,BAT+/BAT- pads,JST or solder,
-9,2,220 kOhm resistor,battery divider,,1 %,
-10,1,400-point breadboard,prototype base,,,
-11,1,Jumper wire set,wiring,,,
+8,1,3.7 V 400 mAh LiPo (2-pin plug),battery,via protection board to BAT pads,,
+9,2,220 kOhm 1 % resistor,battery divider,,MF25 metal film,2.99
+10,1,MB102 830-point breadboard,prototype base,,,69
+11,1,Flexible jumper wire set (65 pcs),wiring,,,89
+12,1,Perfboard 7 x 9 cm + male/female 2.54 mm headers + 26 AWG wire,final build,,,
+13,1,SS-12D00 SPDT slide switch,battery on/off,,2.5 mm pitch,1.61
+14,1,1S Li-ion protection board (DW01A + FS8205; 3 A),battery protection,B+/B-/P+/P-,,37
+15,1,PH2.0 2-pin header,removable battery,,only for a 2.0 mm JST-PH plug,0.73

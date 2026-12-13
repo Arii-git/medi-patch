@@ -10,7 +10,7 @@ No real patient data is stored in this repository.
 | `samples/session_rest.json` | 30 s seated rest, 68 bpm | dashboard |
 | `samples/session_brady.json` | 30 s around 48 bpm | dashboard |
 | `samples/session_exercise.json` | 30 s around 118 bpm | dashboard |
-| `samples/serial_capture.bin` | 20 s USB serial byte stream: boot text, info, ECG and status frames, 3 dropped packets | `tools/decode_serial.py` |
+| `samples/serial_capture.bin` | 20 s USB serial byte stream (wire format v1.1): boot text, info, ECG, 24-byte status and PONG frames, heart rate on the patch, a fall at 12 s (impact, then lying), 3 dropped packets | `tools/decode_serial.py` |
 | `samples/sd_log_sample.bin` | 20 s microSD log (raw ECG packets) | `tools/sd_to_csv.py` |
 
 ## Session JSON
@@ -19,7 +19,7 @@ No real patient data is stored in this repository.
 {
   "id": "MP-20261201-100000", "v": 1, "subject": "DEMO-01", "placement": "Lead I (RA–LA, RL ref)",
   "notes": "...", "start": "2026-12-01T10:00:00.000Z", "fs": 250, "gain": 1100,
-  "source": "Simulator (demo)", "device": {"id": "MP-SIM0", "fw": "0.1.0", "adc": "ADS1115", "imu": "MPU6050"},
+  "source": "Simulator (demo)", "device": {"id": "MP-SIM0", "fw": "1.1.0", "adc": "ADS1115", "imu": "MPU6050"},
   "packets": {"rx": 1473, "lost": 27},
   "markers": [{"i": 6250, "label": "Start walking"}],
   "ecg": [13089, 13631, null, ...],
@@ -28,7 +28,9 @@ No real patient data is stored in this repository.
 }
 ```
 
-`ecg` holds raw 125 uV counts; `null` marks samples lost in transit. One `imu` row per packet.
+`ecg` holds raw 125 uV counts; `null` marks samples lost in transit. One `imu` row per packet; `flags` is the ECG packet flags byte (b0/b1 lead-off, b4 IMU valid, b5 fall, b6 heart rate on patch).
+Accelerometer axes are the body frame: +Y towards the head (upright reads about +1000 mg on Y), +Z out of the chest, +X the wearer's left.
+The session file format did not change with wire format v1.1 (`"v": 1`).
 
 ## CSV columns
 

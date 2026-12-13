@@ -32,7 +32,7 @@ size_t encode_ecg(const EcgPacket& p, uint8_t* out, size_t cap) {
   put_u16(out + 2, p.seq);
   put_u32(out + 4, p.t_ms);
   out[8] = p.n;
-  out[9] = 0;  // reserved
+  out[9] = static_cast<uint8_t>(p.tilt_deg);
   for (int k = 0; k < 3; ++k) {
     put_u16(out + 10 + 2 * k, static_cast<uint16_t>(p.accel_mg[k]));
     put_u16(out + 16 + 2 * k, static_cast<uint16_t>(p.gyro_dps10[k]));
@@ -55,8 +55,34 @@ size_t encode_status(const StatusPacket& s, uint8_t* out, size_t cap) {
   put_u16(out + 12, s.dropped);
   out[14] = s.fw_major;
   out[15] = s.fw_minor;
+  out[16] = s.hr_bpm;
+  out[17] = s.reset_reason;
+  out[18] = s.cfg_flags;
+  out[19] = s.autooff_min;
+  out[20] = s.events;
+  out[21] = s.fw_patch;
+  put_u16(out + 22, 0);  // reserved
   return STATUS_LEN;
 }
+
+size_t encode_pong(uint32_t token, uint32_t device_ms, uint8_t* out, size_t cap) {
+  if (cap < PONG_LEN) return 0;
+  out[0] = PKT_PONG;
+  put_u32(out + 1, token);
+  put_u32(out + 5, device_ms);
+  return PONG_LEN;
+}
+
+size_t encode_ota_status(const OtaStatus& o, uint8_t* out, size_t cap) {
+  if (cap < OTA_STATUS_LEN) return 0;
+  out[0] = PKT_OTA;
+  out[1] = o.state;
+  put_u32(out + 2, o.bytes_written);
+  out[6] = o.err;
+  return OTA_STATUS_LEN;
+}
+
+uint32_t read_u32le(const uint8_t* p) { return get_u32(p); }
 
 uint8_t xor_checksum(const uint8_t* data, size_t len) {
   uint8_t x = 0;
@@ -65,7 +91,7 @@ uint8_t xor_checksum(const uint8_t* data, size_t len) {
 }
 
 size_t encode_frame(const uint8_t* payload, size_t len, uint8_t* out, size_t cap) {
-  if (len > 255 || cap < len + FRAME_OVERHEAD) return 0;
+  if (len > MAX_PAYLOAD || cap < len + FRAME_OVERHEAD) return 0;
   out[0] = FRAME_SYNC0;
   out[1] = FRAME_SYNC1;
   out[2] = static_cast<uint8_t>(len);
@@ -80,6 +106,7 @@ bool decode_ecg(const uint8_t* in, size_t len, EcgPacket& p) {
   p.seq = get_u16(in + 2);
   p.t_ms = get_u32(in + 4);
   p.n = in[8];
+  p.tilt_deg = static_cast<int8_t>(in[9]);
   if (p.n > ECG_MAX_N || len < ecg_packet_len(p.n)) return false;
   for (int k = 0; k < 3; ++k) {
     p.accel_mg[k] = static_cast<int16_t>(get_u16(in + 10 + 2 * k));
@@ -92,7 +119,7 @@ bool decode_ecg(const uint8_t* in, size_t len, EcgPacket& p) {
 }
 
 bool decode_status(const uint8_t* in, size_t len, StatusPacket& s) {
-  if (len < STATUS_LEN || in[0] != PKT_STATUS) return false;
+  if (len < STATUS_LEN_V1 || in[0] != PKT_STATUS) return false;
   s.battery_pct = in[1];
   s.battery_mv = get_u16(in + 2);
   s.rssi_dbm = static_cast<int8_t>(in[4]);
@@ -102,6 +129,28 @@ bool decode_status(const uint8_t* in, size_t len, StatusPacket& s) {
   s.dropped = get_u16(in + 12);
   s.fw_major = in[14];
   s.fw_minor = in[15];
+  const bool ext = len >= STATUS_LEN;
+  s.hr_bpm = ext ? in[16] : 0;
+  s.reset_reason = ext ? in[17] : 0;
+  s.cfg_flags = ext ? in[18] : 0;
+  s.autooff_min = ext ? in[19] : 0;
+  s.events = ext ? in[20] : 0;
+  s.fw_patch = ext ? in[21] : 0;
+  return true;
+}
+
+bool decode_pong(const uint8_t* in, size_t len, uint32_t& token, uint32_t& device_ms) {
+  if (len < PONG_LEN || in[0] != PKT_PONG) return false;
+  token = get_u32(in + 1);
+  device_ms = get_u32(in + 5);
+  return true;
+}
+
+bool decode_ota_status(const uint8_t* in, size_t len, OtaStatus& o) {
+  if (len < OTA_STATUS_LEN || in[0] != PKT_OTA) return false;
+  o.state = in[1];
+  o.bytes_written = get_u32(in + 2);
+  o.err = in[6];
   return true;
 }
 
