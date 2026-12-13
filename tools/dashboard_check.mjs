@@ -60,9 +60,12 @@ async function checkSession(browser, base, rel) {
   const session = JSON.parse(await readFile(join(ROOT, rel), 'utf8'));
   const page = await browser.newPage();
   const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`${m.text()} [${m.location().url}]`); });
+  // Only count problems from our own server: the web font comes from the internet and a slow or
+  // failed font download on a CI runner must not fail the check.
+  const local = (u) => !u || u.startsWith(base);
+  page.on('console', (m) => { if (m.type() === 'error' && local(m.location().url)) errors.push(`${m.text()} [${m.location().url}]`); });
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('response', (r) => { if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`); });
+  page.on('response', (r) => { if (r.status() >= 400 && local(r.url())) errors.push(`HTTP ${r.status()} ${r.url()}`); });
   await page.goto(`${base}/dashboard/?session=../${rel.split(sep).join('/')}`);
   // importSession() stores the session in IndexedDB with the summary the dashboard computed.
   const stored = await page.waitForFunction((id) => new Promise((ok) => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Docs: `docs/SETUP.md`, a step-by-step setup for a new Windows laptop
+- CI: GitHub Actions moved to Node 24 versions; the headless dashboard check ignores problems loading the web font from the internet, so a slow font download no longer fails CI
+
 ## 1.1.0 (2026-12-13)
 
 Wire format v1.1, backward compatible with v1 in both directions (see `docs/PACKET_FORMAT.md`).

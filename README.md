@@ -86,6 +86,8 @@ The dashboard is one HTML file. It parses the same packets in JavaScript, filter
 
 ## Quick start
 
+On a new laptop with nothing installed, start with [docs/SETUP.md](docs/SETUP.md).
+
 ### Dashboard (no hardware)
 
 ```bash
@@ -144,6 +146,7 @@ node tools/dashboard_check.mjs                                  # headless dashb
 
 | Document | Contents |
 |---|---|
+| [docs/SETUP.md](docs/SETUP.md) | setting up a new Windows laptop from nothing: apps, extensions, drivers and commands |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | plain-language guide to the dashboard, demo sessions, tools, firmware and a demo script |
 | [docs/BUILD.md](docs/BUILD.md) | parts check, buy list, safety rules and the wire-by-wire build in stages |
 | [docs/BRINGUP.md](docs/BRINGUP.md) | bring-up checklist for a finished board |
@@ -171,7 +174,7 @@ medi-patch/
 ├── tools/                   Python protocol library, demo data generator, serial decoder, SD log converter, dashboard check
 ├── data/samples/            synthetic demo sessions (JSON, CSV), serial capture, SD log
 ├── hardware/                BOM and pin map (Markdown and CSV), bench_test/ standalone bring-up sketch
-├── docs/                    user guide, build, bring-up, wiring, architecture, packet format, Wokwi
+├── docs/                    setup, user guide, build, bring-up, wiring, architecture, packet format, Wokwi
 └── .github/workflows/       CI (tests, builds, tools, dashboard) and GitHub Pages for the dashboard
 ```
 
