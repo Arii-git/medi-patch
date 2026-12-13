@@ -166,6 +166,7 @@ def main():
         print(f"{f.name:28s} {f.stat().st_size:>9,d} bytes")
     s = rest_walk["summary"]
     print(f"rest_walk: {s['beats']} beats, HR avg {s['hrAvg']:.0f} bpm, loss {s['lossPct']:.1f} %")
+    print("PASS")
 
 
 if __name__ == "__main__":
